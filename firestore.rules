@@ -1,0 +1,9 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Комнаты игры «Путь к Мечте»
+    match /rooms/{roomCode} {
+      allow read, write: if roomCode.size() == 6;
+    }
+  }
+}

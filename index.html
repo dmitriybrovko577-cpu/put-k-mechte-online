@@ -1,0 +1,2728 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Путь к Мечте — Интерактивный прототип онлайн-игры</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+    }
+    .board-container {
+      position: relative;
+      width: 100%;
+      max-width: 680px;
+      aspect-ratio: 1 / 1;
+      margin: 0 auto;
+      user-select: none;
+    }
+    .board-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+      border-radius: 1.25rem;
+    }
+    .svg-node {
+      cursor: pointer;
+      transition: filter 0.18s ease, opacity 0.18s ease;
+    }
+    .svg-node:hover {
+      filter: brightness(0.96) drop-shadow(0 3px 8px rgba(15,23,42,0.28));
+    }
+    .svg-node-reachable .node-halo {
+      animation: svgPulse 1.15s infinite ease-in-out;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    @keyframes svgPulse {
+      0%, 100% { transform: scale(1); opacity: 0.95; }
+      50% { transform: scale(1.24); opacity: 0.45; }
+    }
+    .cell-hotspot {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      border-radius: 9999px;
+      transition: all 0.2s ease;
+      cursor: pointer;
+    }
+    .cell-hotspot:hover {
+      background: rgba(255, 255, 255, 0.25);
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.7);
+    }
+    .cell-reachable {
+      background: rgba(250, 204, 21, 0.45) !important;
+      box-shadow: 0 0 0 3px #facc15, 0 0 18px rgba(250, 204, 21, 0.9) !important;
+      animation: pulseTarget 1.1s infinite ease-in-out;
+      z-index: 25;
+    }
+    @keyframes pulseTarget {
+      0%, 100% { transform: translate(-50%, -50%) scale(1); }
+      50% { transform: translate(-50%, -50%) scale(1.18); }
+    }
+    .player-token {
+      position: absolute;
+      transform: translate(-50%, -62%);
+      transition: left 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), top 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), transform 0.15s ease;
+      z-index: 30;
+      cursor: grab;
+      touch-action: none;
+      filter: drop-shadow(0 4px 6px rgba(15,23,42,0.45));
+    }
+    .player-token:hover {
+      transform: translate(-50%, -66%) scale(1.1);
+      z-index: 40;
+    }
+    .player-token.dragging {
+      cursor: grabbing;
+      transition: none !important;
+      transform: translate(-50%, -72%) scale(1.18);
+      z-index: 50;
+      filter: drop-shadow(0 10px 14px rgba(15,23,42,0.55));
+    }
+    .player-token.active-token {
+      z-index: 35;
+      filter: drop-shadow(0 0 8px rgba(250,204,21,0.95)) drop-shadow(0 4px 6px rgba(15,23,42,0.45));
+    }
+    .dream-marker {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      z-index: 20;
+      pointer-events: none;
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.4);
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+    .dice-pop {
+      animation: dicePop 0.35s ease;
+    }
+    @keyframes dicePop {
+      0% { transform: scale(0.7) rotate(-15deg); }
+      60% { transform: scale(1.15) rotate(8deg); }
+      100% { transform: scale(1) rotate(0); }
+    }
+    .card-flip-scene {
+      perspective: 1000px;
+      width: 100%;
+    }
+    .card-flip-inner {
+      position: relative;
+      width: 100%;
+      min-height: 156px;
+      transform-style: preserve-3d;
+      transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .card-flip-inner.is-flipped {
+      transform: rotateY(180deg);
+    }
+    .card-face {
+      position: relative;
+      width: 100%;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      border-radius: 0.9rem;
+    }
+    .card-face-front {
+      cursor: pointer;
+    }
+    .card-face-back {
+      position: absolute;
+      inset: 0;
+      transform: rotateY(180deg);
+      overflow-y: auto;
+    }
+    .die-btn {
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+      cursor: pointer;
+    }
+    .die-btn:hover:not(:disabled) {
+      transform: translateY(-2px) scale(1.06);
+      box-shadow: 0 6px 14px rgba(139, 92, 246, 0.45);
+    }
+    .die-btn.rolling {
+      animation: dieShake 0.42s ease;
+    }
+    @keyframes dieShake {
+      0% { transform: rotate(0deg) scale(1); }
+      25% { transform: rotate(-18deg) scale(1.12); }
+      50% { transform: rotate(18deg) scale(0.96); }
+      75% { transform: rotate(-10deg) scale(1.08); }
+      100% { transform: rotate(0deg) scale(1); }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Multiplayer Lobby Overlay -->
+  <div id="lobbyOverlay" class="fixed inset-0 z-[60] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-slate-900 border border-slate-700/80 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-amber-400 flex items-center justify-center shadow-lg">
+          <i data-lucide="compass" class="w-6 h-6 text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-lg font-extrabold text-white leading-tight">Путь к Мечте</h1>
+          <p class="text-xs text-slate-400">Онлайн-комната для Zoom-сессий (до 6 игроков)</p>
+        </div>
+      </div>
+
+      <!-- Room status message -->
+      <div id="lobbyError" class="hidden rounded-xl bg-rose-950/70 border border-rose-500/40 px-3 py-2 text-xs text-rose-200"></div>
+
+      <!-- Mode Tabs -->
+      <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950 border border-slate-800 text-xs font-semibold">
+        <button type="button" id="lobbyTabJoin" class="py-2 rounded-lg bg-violet-600 text-white transition">Войти (игрок)</button>
+        <button type="button" id="lobbyTabHost" class="py-2 rounded-lg text-slate-400 hover:text-white transition">Создать (ведущий)</button>
+      </div>
+
+      <!-- Join Form -->
+      <div id="lobbyJoinForm" class="space-y-3">
+        <div>
+          <label class="text-[11px] font-semibold text-slate-300">Код комнаты</label>
+          <input id="joinRoomCode" type="text" maxlength="6" placeholder="Например, K7M4P2" class="mt-1 w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono uppercase tracking-widest text-white focus:outline-none focus:border-violet-400" />
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-300">Ваше имя</label>
+          <input id="joinPlayerName" type="text" placeholder="Например, Елена" class="mt-1 w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-violet-400" />
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-300">Выберите вашу фишку-человечка</label>
+          <div id="joinColorPicker" class="mt-1.5 grid grid-cols-6 gap-1.5"></div>
+        </div>
+        <button type="button" id="joinRoomBtn" class="w-full py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-sm shadow transition">
+          Войти в игру
+        </button>
+      </div>
+
+      <!-- Host Form -->
+      <div id="lobbyHostForm" class="hidden space-y-3">
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Создайте новую игровую комнату и отправьте ссылку-приглашение участникам в чат Zoom. Вы сможете управлять этапами (Стоп-играми), открывать круги и видеть всех игроков.
+        </p>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-300">Имя ведущего</label>
+          <input id="hostNameInp" type="text" value="Ведущий" class="mt-1 w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400" />
+        </div>
+        <button type="button" id="createRoomBtn" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm shadow transition">
+          Создать комнату и получить ссылку
+        </button>
+      </div>
+
+      <button type="button" id="offlineDemoBtn" class="w-full py-2 rounded-xl bg-slate-800/70 hover:bg-slate-800 border border-slate-700 text-[11px] font-medium text-slate-300 transition">
+        Открыть локально без сети (демо-режим)
+      </button>
+    </div>
+  </div>
+
+  <!-- Top Bar -->
+  <header class="bg-slate-900/95 border-b border-slate-800 sticky top-0 z-40 backdrop-blur">
+    <div class="max-w-[1600px] mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-amber-400 flex items-center justify-center shadow-lg shadow-violet-500/20">
+          <i data-lucide="compass" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-sm sm:text-base font-bold leading-tight text-white">Путь к Мечте</h1>
+          <p class="text-[11px] text-slate-400 leading-tight">Онлайн-прототип для Zoom-сессий</p>
+        </div>
+      </div>
+
+      <!-- Player Switcher -->
+      <div id="playerBar" class="flex items-center gap-1.5 flex-wrap"></div>
+
+      <!-- Right Controls -->
+      <div class="flex items-center gap-2">
+        <button id="copyRoomLinkBtn" type="button" class="hidden items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-xs font-mono font-semibold transition" title="Скопировать ссылку-приглашение для Zoom">
+          <i data-lucide="link" class="w-3.5 h-3.5"></i>
+          <span id="roomCodeBadge">------</span>
+        </button>
+        <span id="stopGameBadge" class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-500/15 border border-violet-500/30 text-violet-200 text-xs font-medium">
+          <i data-lucide="flag" class="w-3.5 h-3.5"></i>
+          <span id="stopGameBadgeText">Этап: Рождение</span>
+        </span>
+        <button id="soundToggleBtn" type="button" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition" title="Звук">
+          <i data-lucide="volume-2" class="w-4 h-4"></i>
+        </button>
+        <button id="helpModalBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition">
+          <i data-lucide="book-open" class="w-3.5 h-3.5"></i>
+          <span>Памятка</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto p-3 sm:p-4 grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+    <!-- Left Column: Board & Turn Controls -->
+    <section class="xl:col-span-7 flex flex-col gap-3">
+      <!-- Status Strip for Active Player -->
+      <div id="activePlayerStrip" class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3"></div>
+
+      <!-- Board Canvas -->
+      <div class="bg-white border border-slate-200 rounded-2xl p-2 sm:p-3 shadow-xl relative">
+        <div class="board-container" id="boardContainer">
+          <img id="boardBgImg" src="board.jpg" alt="Игровое поле Путь к Мечте" class="w-full h-full object-contain rounded-2xl block" />
+          <div id="boardOverlay" class="absolute inset-0"></div>
+        </div>
+        <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 px-1">
+          <div class="flex items-center gap-3 flex-wrap">
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-violet-500"></span> Мечта (1 рес.)</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-red-500"></span> Ресурсы (0 рес.)</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Доход (2 рес.)</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-sky-500"></span> Цели (1 рес.)</span>
+          </div>
+          <span id="hoverCellLabel" class="text-slate-800 font-semibold">Наведите на клетку поля</span>
+        </div>
+      </div>
+
+      <!-- Turn & Awareness Action Bar -->
+      <div class="bg-slate-900/95 border border-slate-800 rounded-2xl p-3.5 shadow-lg flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="payMoveBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs sm:text-sm transition shadow">
+              <i data-lucide="sparkles" class="w-4 h-4"></i>
+              <span id="payMoveBtnLabel">Оплатить ход (1 рес.)</span>
+            </button>
+            <button id="rollOneBtn" type="button" class="die-btn inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-semibold text-xs shadow border border-violet-400/50" title="Нажмите на кубик, чтобы бросить случайное число">
+              <span id="dieFace1" class="inline-flex"></span>
+              <span class="text-left leading-tight">
+                <span class="block text-[11px] font-bold">1 кубик</span>
+                <span id="dieVal1Label" class="block text-[10px] text-violet-200">нажмите</span>
+              </span>
+            </button>
+            <button id="rollTwoBtn" type="button" class="die-btn inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-xs shadow border border-indigo-400/50" title="Нажмите, чтобы бросить 2 кубика">
+              <span id="dieFace2" class="inline-flex -space-x-1"></span>
+              <span class="text-left leading-tight">
+                <span id="rollTwoBtnLabel" class="block text-[11px] font-bold">2 кубика</span>
+                <span id="dieVal2Label" class="block text-[10px] text-indigo-200">закрыто</span>
+              </span>
+            </button>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <div id="diceResultBox" class="hidden items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-sm font-bold text-amber-300"></div>
+            <button id="endTurnBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium text-xs sm:text-sm transition">
+              <span>Завершить ход</span>
+              <i data-lucide="arrow-right" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Awareness Claim Panel (Income / Place of Power) -->
+        <div id="awarenessPanel" class="hidden rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="text-xs text-amber-100">
+            <span class="font-bold text-amber-300" id="awarenessTitle">Закон осознанности!</span>
+            <span id="awarenessDesc" class="ml-1">Вы прошли важную клетку. Введите точную сумму и попросите у Вселенной до завершения хода.</span>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <input id="awarenessInput" type="number" min="0" step="1" placeholder="Сумма" class="w-28 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-amber-500/40 text-white text-xs focus:outline-none focus:border-amber-400" />
+            <button id="awarenessClaimBtn" type="button" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition whitespace-nowrap">
+              Попросить
+            </button>
+          </div>
+        </div>
+
+        <!-- Cell Action Prompt -->
+        <div id="cellActionPanel" class="hidden rounded-xl bg-slate-800/90 border border-slate-700 p-3"></div>
+      </div>
+    </section>
+
+    <!-- Right Column: Player Sheet & Facilitator Panel -->
+    <aside class="xl:col-span-5 bg-slate-900/95 border border-slate-800 rounded-2xl shadow-xl flex flex-col overflow-hidden xl:sticky xl:top-16 xl:max-h-[calc(100vh-5.5rem)]">
+      <!-- Tabs -->
+      <div class="grid grid-cols-4 border-b border-slate-800 bg-slate-950/60 text-xs font-semibold">
+        <button type="button" data-tab="dream" class="tab-btn py-3 px-2 flex flex-col sm:flex-row items-center justify-center gap-1.5 border-b-2 border-violet-500 text-white bg-slate-900/80 transition">
+          <i data-lucide="target" class="w-3.5 h-3.5"></i>
+          <span>Цели</span>
+        </button>
+        <button type="button" data-tab="finance" class="tab-btn py-3 px-2 flex flex-col sm:flex-row items-center justify-center gap-1.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+          <i data-lucide="wallet" class="w-3.5 h-3.5"></i>
+          <span>Финансы</span>
+        </button>
+        <button type="button" data-tab="plan" class="tab-btn py-3 px-2 flex flex-col sm:flex-row items-center justify-center gap-1.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+          <i data-lucide="clipboard-list" class="w-3.5 h-3.5"></i>
+          <span>План</span>
+        </button>
+        <button type="button" data-tab="host" class="tab-btn py-3 px-2 flex flex-col sm:flex-row items-center justify-center gap-1.5 border-b-2 border-transparent text-amber-400/80 hover:text-amber-300 transition">
+          <i data-lucide="shield" class="w-3.5 h-3.5"></i>
+          <span>Ведущий</span>
+        </button>
+      </div>
+
+      <!-- Tab Content -->
+      <div id="tabContent" class="p-4 overflow-y-auto custom-scroll flex-1 space-y-4"></div>
+    </aside>
+  </main>
+
+  <!-- Modal Container -->
+  <div id="modalBackdrop" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div id="modalBox" class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto custom-scroll shadow-2xl p-5"></div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. BOARD GRAPH (exact coordinates from путь к мечте поле.jpg)
+    // =========================================================================
+    const CELLS = {
+      // Outer Violet Ring (21 cells clockwise from top ДОХОД — symmetrical 1,3,5,7,9,11 o'clock Dreams)
+      v0:  { id:'v0',  label:'Доход (Мечта)', type:'income', ring:'violet', x:50.0, y:9.0,  next:['v1'] },
+      v1:  { id:'v1',  label:'Благотворительность', type:'charity', ring:'violet', x:62.5, y:10.5, next:['v2'] },
+      v2:  { id:'v2',  label:'Мечта №1', type:'dream', dreamSlot:1, ring:'violet', x:73.8, y:15.8, next:['v3'] },
+      v3:  { id:'v3',  label:'Спонсорство', type:'sponsorship', ring:'violet', x:83.2, y:24.5, next:['v4'] },
+      v4:  { id:'v4',  label:'Благотворительность', type:'charity', ring:'violet', x:89.8, y:35.5, next:['v5'] },
+      v5:  { id:'v5',  label:'Мечта №2', type:'dream', dreamSlot:2, ring:'violet', x:92.2, y:47.8, next:['v6'] },
+      v6:  { id:'v6',  label:'Спонсорство', type:'sponsorship', ring:'violet', x:90.5, y:60.5, next:['v7'] },
+      v7:  { id:'v7',  label:'Доход (Мечта)', type:'income', ring:'violet', x:85.2, y:72.8, next:['v8'] },
+      v8:  { id:'v8',  label:'Благотворительность', type:'charity', ring:'violet', x:77.0, y:82.8, next:['v9'] },
+      v9:  { id:'v9',  label:'Мечта №3', type:'dream', dreamSlot:3, ring:'violet', x:67.0, y:89.2, next:['v10'] },
+      v10: { id:'v10', label:'Спонсорство', type:'sponsorship', ring:'violet', x:55.8, y:92.2, next:['v11'] },
+      v11: { id:'v11', label:'Благотворительность', type:'charity', ring:'violet', x:44.0, y:92.2, next:['v12'] },
+      v12: { id:'v12', label:'Мечта №4', type:'dream', dreamSlot:4, ring:'violet', x:32.5, y:89.0, next:['v13'] },
+      v13: { id:'v13', label:'Спонсорство', type:'sponsorship', ring:'violet', x:22.2, y:81.8, next:['v14'] },
+      v14: { id:'v14', label:'Доход (Мечта)', type:'income', ring:'violet', x:14.2, y:72.2, next:['v15'] },
+      v15: { id:'v15', label:'Благотворительность', type:'charity', ring:'violet', x:9.2, y:60.0, next:['v16'] },
+      v16: { id:'v16', label:'Мечта №5', type:'dream', dreamSlot:5, ring:'violet', x:7.8, y:47.0, next:['v17'] },
+      v17: { id:'v17', label:'Спонсорство', type:'sponsorship', ring:'violet', x:10.5, y:34.5, next:['v18'] },
+      v18: { id:'v18', label:'Благотворительность', type:'charity', ring:'violet', x:16.8, y:23.5, next:['v19'] },
+      v19: { id:'v19', label:'Мечта №6', type:'dream', dreamSlot:6, ring:'violet', x:26.2, y:15.0, next:['v20'] },
+      v20: { id:'v20', label:'Спонсорство', type:'sponsorship', ring:'violet', x:37.5, y:10.5, next:['v0'] },
+
+      // Shared Income Intersections
+      inc_rb: { id:'inc_rb', label:'Доход (Роддом / Красный–Голубой)', type:'income', ring:'shared', rings:['red','blue'], x:32.8, y:41.2, next:{ red:'r1', blue:'b_fam' } },
+      inc_bg: { id:'inc_bg', label:'Доход (Голубой–Зелёный)', type:'income', ring:'shared', rings:['blue','green'], x:67.2, y:40.8, next:{ blue:'b_g6', green:'g_fam' } },
+      inc_rg: { id:'inc_rg', label:'Доход (Красный–Зелёный)', type:'income', ring:'shared', rings:['red','green'], x:49.8, y:71.2, next:{ red:'r_fam', green:'g_opp5' } },
+
+      // Central 6-cell Mini-Ring (Рынок / Возможность)
+      c_top_mkt: { id:'c_top_mkt', label:'Рынок (Центр)', type:'market', ring:'shared', rings:['red','green','mini'], x:49.8, y:44.8, next:{ red:'c_rt_opp', green:'g_study2', mini:'c_rt_opp' } },
+      c_rt_opp:  { id:'c_rt_opp',  label:'Возможность (Центр)', type:'opportunity', ring:'shared', rings:['red','mini'], x:53.8, y:48.2, next:{ red:'c_rb_mkt', mini:'c_rb_mkt' } },
+      c_rb_mkt:  { id:'c_rb_mkt',  label:'Рынок (Центр)', type:'market', ring:'shared', rings:['red','blue','mini'], x:54.8, y:53.8, next:{ red:'r3', blue:'c_bot_opp', mini:'c_bot_opp' } },
+      c_bot_opp: { id:'c_bot_opp', label:'Возможность (Центр)', type:'opportunity', ring:'shared', rings:['blue','mini'], x:50.0, y:54.8, next:{ blue:'c_lb_mkt', mini:'c_lb_mkt' } },
+      c_lb_mkt:  { id:'c_lb_mkt',  label:'Рынок (Центр)', type:'market', ring:'shared', rings:['green','blue','mini'], x:45.5, y:53.8, next:{ green:'c_lt_opp', blue:'b_g1', mini:'c_lt_opp' } },
+      c_lt_opp:  { id:'c_lt_opp',  label:'Возможность (Центр)', type:'opportunity', ring:'shared', rings:['green','mini'], x:46.2, y:48.0, next:{ green:'c_top_mkt', mini:'c_top_mkt' } },
+
+      // Red Ring (Ресурсы)
+      r1:      { id:'r1',      label:'Ресурс 1', type:'resource', resNum:1, ring:'red', x:39.2, y:40.2, next:['r2'] },
+      r2:      { id:'r2',      label:'Ресурс 2', type:'resource', resNum:2, ring:'red', x:45.2, y:41.2, next:['c_top_mkt'] },
+      r3:      { id:'r3',      label:'Ресурс 3', type:'resource', resNum:3, ring:'red', x:54.8, y:59.8, next:['r4'] },
+      r4:      { id:'r4',      label:'Ресурс 4', type:'resource', resNum:4, ring:'red', x:53.8, y:66.2, next:['inc_rg'] },
+      r_fam:   { id:'r_fam',   label:'Семья (Красный)', type:'family', ring:'red', x:44.2, y:74.0, next:['r5'] },
+      r5:      { id:'r5',      label:'Ресурс 5', type:'resource', resNum:5, ring:'red', x:38.8, y:75.8, next:['r6'] },
+      r6:      { id:'r6',      label:'Ресурс 6', type:'resource', resNum:6, ring:'red', x:33.2, y:75.2, next:['r7'] },
+      r7:      { id:'r7',      label:'Ресурс 7', type:'resource', resNum:7, ring:'red', x:27.8, y:72.5, next:['r_power'] },
+      r_power: { id:'r_power', label:'Место Силы (Красный)', type:'power', ring:'red', x:20.2, y:67.8, next:['r8'] },
+      r8:      { id:'r8',      label:'Ресурс 8', type:'resource', resNum:8, ring:'red', x:18.5, y:58.2, next:['r9'] },
+      r9:      { id:'r9',      label:'Ресурс 9', type:'resource', resNum:9, ring:'red', x:19.2, y:51.8, next:['r10'] },
+      r10:     { id:'r10',     label:'Ресурс 10', type:'resource', resNum:10, ring:'red', x:22.2, y:46.8, next:['r_fm'] },
+      r_fm:    { id:'r_fm',    label:'Форс-мажор (Красный)', type:'forcemajeure', ring:'red', x:27.0, y:43.2, next:['inc_rb'] },
+
+      // Green Ring (Доход / Возможности)
+      g_fam:    { id:'g_fam',    label:'Семья (Зелёный)', type:'family', ring:'green', x:72.5, y:43.8, next:['g_opp1'] },
+      g_opp1:   { id:'g_opp1',   label:'Возможность', type:'opportunity', ring:'green', x:76.8, y:47.8, next:['g_work1'] },
+      g_work1:  { id:'g_work1',  label:'Работа', type:'work', ring:'green', x:79.5, y:53.8, next:['g_opp2'] },
+      g_opp2:   { id:'g_opp2',   label:'Возможность', type:'opportunity', ring:'green', x:79.5, y:60.8, next:['g_power'] },
+      g_power:  { id:'g_power',  label:'Место Силы (Зелёный)', type:'power', ring:'green', x:78.2, y:68.5, next:['g_opp3'] },
+      g_opp3:   { id:'g_opp3',   label:'Возможность', type:'opportunity', ring:'green', x:72.2, y:73.5, next:['g_study1'] },
+      g_study1: { id:'g_study1', label:'Учёба', type:'study', ring:'green', x:66.8, y:75.5, next:['g_opp4'] },
+      g_opp4:   { id:'g_opp4',   label:'Возможность', type:'opportunity', ring:'green', x:60.5, y:75.8, next:['g_fm'] },
+      g_fm:     { id:'g_fm',     label:'Форс-мажор (Зелёный)', type:'forcemajeure', ring:'green', x:54.8, y:74.8, next:['inc_rg'] },
+      g_opp5:   { id:'g_opp5',   label:'Возможность', type:'opportunity', ring:'green', x:45.5, y:65.8, next:['g_work2'] },
+      g_work2:  { id:'g_work2',  label:'Работа', type:'work', ring:'green', x:43.2, y:59.5, next:['c_lb_mkt'] },
+      g_study2: { id:'g_study2', label:'Учёба', type:'study', ring:'green', x:58.0, y:40.5, next:['inc_bg'] },
+
+      // Blue Ring (Цели)
+      b_fam:   { id:'b_fam',   label:'Семья (Голубой)', type:'family', ring:'blue', x:32.5, y:34.2, next:['b_g2'] },
+      b_g2:    { id:'b_g2',    label:'Цель 2', type:'goal', goalNum:2, ring:'blue', x:35.8, y:26.5, next:['b_g3'] },
+      b_g3:    { id:'b_g3',    label:'Цель 3', type:'goal', goalNum:3, ring:'blue', x:41.8, y:20.5, next:['b_power'] },
+      b_power: { id:'b_power', label:'Место Силы (Голубой)', type:'power', ring:'blue', x:50.0, y:17.5, next:['b_g4'] },
+      b_g4:    { id:'b_g4',    label:'Цель 4', type:'goal', goalNum:4, ring:'blue', x:58.0, y:20.5, next:['b_g5'] },
+      b_g5:    { id:'b_g5',    label:'Цель 5', type:'goal', goalNum:5, ring:'blue', x:64.5, y:26.8, next:['b_fm'] },
+      b_fm:    { id:'b_fm',    label:'Форс-мажор (Голубой)', type:'forcemajeure', ring:'blue', x:67.2, y:34.5, next:['inc_bg'] },
+      b_g6:    { id:'b_g6',    label:'Цель 6', type:'goal', goalNum:6, ring:'blue', x:62.8, y:49.0, next:['c_rb_mkt'] },
+      b_g1:    { id:'b_g1',    label:'Цель 1', type:'goal', goalNum:1, ring:'blue', x:37.2, y:48.8, next:['inc_rb'] }
+    };
+
+    const RING_COST = { violet: 1, red: 0, green: 2, blue: 1, mini: 2 };
+    const RING_LABELS = { violet: 'Фиолетовый (Мечта)', red: 'Красный (Ресурсы)', green: 'Зелёный (Доход)', blue: 'Голубой (Цели)', mini: 'Малый круг (Центр)' };
+
+    const STOP_GAMES = [
+      '0. Подготовка и заполнение бланков',
+      '1. Рождение первого игрока (Роддом)',
+      '2. Первый шаг по Земле (Красный → Зелёный)',
+      '3. Все родились — Страхование',
+      '4. Составление «Плана победы»',
+      '5. Соединение с Силой — Открытие Голубого круга',
+      '6. Выкуп целей и 2-й кубик «родителей»',
+      '7. Окончание накопительного страхования',
+      '8. Все 6 целей закрыты — Выход на Мечту',
+      '9. Реализация Мечты и итоги игры'
+    ];
+
+    const TALENTS = [
+      { id:'manager', name:'Менеджер', desc:'Лидерство, организация, переговоры' },
+      { id:'lawyer', name:'Юрист', desc:'Законы успеха и процветания' },
+      { id:'economist', name:'Экономист', desc:'Управление финансами, рост доходов' },
+      { id:'engineer', name:'Инженер', desc:'Умение творить руками' },
+      { id:'doctor', name:'Врач', desc:'Оздоровительные практики' },
+      { id:'tourist', name:'Турист', desc:'Раскрытие внутреннего и внешнего мира' },
+      { id:'teacher', name:'Педагог', desc:'Передача опыта, наставничество, коучинг' },
+      { id:'creator', name:'Творец', desc:'Идеи, творческое мышление, визуализации' }
+    ];
+
+    const GOAL_COMBOS_3000 = [
+      { r:3, m:1000 }, { r:4, m:800 }, { r:5, m:600 }, { r:6, m:500 }, { r:7, m:400 }, { r:10, m:300 }
+    ];
+    const GOAL_COMBOS_5000 = [
+      { r:3, m:1700 }, { r:4, m:1300 }, { r:5, m:1000 }, { r:6, m:900 }, { r:7, m:700 }, { r:10, m:500 }
+    ];
+
+    // Real card decks transcribed verbatim from uploaded card photos
+    const DECKS = {
+      opportunity: [
+        { kind:'business', letter:'A', title:'Бизнес A', desc:'Вложение денег под 40% — увеличивает активный доход. Вклад кратно 500$ (500$ → +200$, 1000$ → +400$). Бросьте кубик 1 раз: 1: -1 рес. (тяжёлый — для сильных) | 2: -2 рес. (для очень сильных) | 3: 0 рес. (нейтральный) | 4: +1 рес. (хороший) | 5: +2 рес. (радостный) | 6: +3 рес. (великолепный).' },
+        { kind:'business', letter:'B', title:'Бизнес B', desc:'Вложение денег под 40% — увеличивает активный доход. Вклад кратно 500$ (500$ → +200$, 1000$ → +400$). Бросьте кубик 1 раз: 1: -1 рес. (тяжёлый — для сильных) | 2: -2 рес. (для очень сильных) | 3: 0 рес. (нейтральный) | 4: +1 рес. (хороший) | 5: +2 рес. (радостный) | 6: +3 рес. (великолепный).' },
+        { kind:'business', letter:'C', title:'Бизнес C', desc:'Вложение денег под 40% — увеличивает активный доход. Вклад кратно 500$ (500$ → +200$, 1000$ → +400$). Бросьте кубик 1 раз: 1: -1 рес. (тяжёлый — для сильных) | 2: -2 рес. (для очень сильных) | 3: 0 рес. (нейтральный) | 4: +1 рес. (хороший) | 5: +2 рес. (радостный) | 6: +3 рес. (великолепный).' },
+        { kind:'realestate', letter:'A', title:'Недвижимость A', desc:'Вложение денег под 20% — увеличивает пассивный доход. Вклад кратно 500$: 500$ → +100$ | 1000$ → +200$ | 1500$ → +300$ | 2000$ → +400$ | 2500$ → +500$ | 3000$ → +600$ (и т.д.).' },
+        { kind:'realestate', letter:'B', title:'Недвижимость B', desc:'Вложение денег под 20% — увеличивает пассивный доход. Вклад кратно 500$: 500$ → +100$ | 1000$ → +200$ | 1500$ → +300$ | 2000$ → +400$ | 2500$ → +500$ | 3000$ → +600$ (и т.д.).' },
+        { kind:'realestate', letter:'C', title:'Недвижимость C', desc:'Вложение денег под 20% — увеличивает пассивный доход. Вклад кратно 500$: 500$ → +100$ | 1000$ → +200$ | 1500$ → +300$ | 2000$ → +400$ | 2500$ → +500$ | 3000$ → +600$ (и т.д.).' }
+      ],
+      market: [
+        { kind:'profession', talents:['Экономист','Менеджер'], title:'ЭКОНОМИСТ / МЕНЕДЖЕР', desc:'Выдаётся зарплата и ресурс профессии. ОБЪЯВИТЕ ВСЕМ ЭТУ НОВОСТЬ!' },
+        { kind:'profession', talents:['Врач','Инженер'], title:'ВРАЧ / ИНЖЕНЕР', desc:'Выдаётся зарплата и ресурс профессии. ОБЪЯВИТЕ ВСЕМ ЭТУ НОВОСТЬ!' },
+        { kind:'profession', talents:['Педагог','Творец'], title:'ПЕДАГОГ / ТВОРЕЦ', desc:'Выдаётся зарплата и ресурс профессии. ОБЪЯВИТЕ ВСЕМ ЭТУ НОВОСТЬ!' },
+        { kind:'profession', talents:['Турист','Юрист'], title:'ТУРИСТ / ЮРИСТ', desc:'Выдаётся зарплата и ресурс профессии. ОБЪЯВИТЕ ВСЕМ ЭТУ НОВОСТЬ!' },
+        { kind:'realestate', letter:'A', title:'Новости рынка: Недвижимость A', desc:'Бросьте кубик 1 раз: 1: доход -100$ | 2: доход +100$ | 3: сделка ×3 | 4: сделка ×4 | 5: продажа ×2 | 6: продажа ×3. ОБЪЯВИТЕ ВСЕМ ЭТУ НОВОСТЬ!' },
+        { kind:'realestate', letter:'B', title:'Новости рынка: Недвижимость B', desc:'Бросьте кубик 1 раз: 1: доход -100$ | 2: доход +100$ | 3: сделка ×3 | 4: сделка ×4 | 5: продажа ×2 | 6: продажа ×3. ОБЪЯВИТЕ ВСЕМ ЭТУ НОВОСТЬ!' },
+        { kind:'realestate', letter:'C', title:'Новости рынка: Недвижимость C', desc:'Бросьте кубик 1 раз: 1: доход -100$ | 2: доход +100$ | 3: сделка ×3 | 4: сделка ×4 | 5: продажа ×2 | 6: продажа ×3. ОБЪЯВИТЕ ВСЕМ ЭТУ НОВОСТЬ!' },
+        { kind:'business', letter:'A', title:'Новости рынка: Бизнес A', desc:'Бросьте кубик 1 раз: 1: доход -100$ | 2: доход +100$ | 3: сделка ×3 | 4: +1 рес. | 5: -1 рес. | 6: продажа ×3. ОБЪЯВИТЕ ВСЕМ ЭТУ НОВОСТЬ!' },
+        { kind:'business', letter:'B', title:'Новости рынка: Бизнес B', desc:'Бросьте кубик 1 раз: 1: доход -100$ | 2: доход +100$ | 3: сделка ×3 | 4: +1 рес. | 5: -1 рес. | 6: продажа ×3. ОБЪЯВИТЕ ВСЕМ ЭТУ НОВОСТЬ!' },
+        { kind:'business', letter:'C', title:'Новости рынка: Бизнес C', desc:'Бросьте кубик 1 раз: 1: доход -100$ | 2: доход +100$ | 3: сделка ×3 | 4: +1 рес. | 5: -1 рес. | 6: продажа ×3. ОБЪЯВИТЕ ВСЕМ ЭТУ НОВОСТЬ!' }
+      ],
+      work: ['Творец','Турист','Юрист','Врач','Менеджер','Педагог','Инженер','Экономист'].map(name => ({
+        talent: name,
+        title: `Работа: ${name.toUpperCase()}`,
+        desc: 'Бросьте кубик 2 раза. 1-е значение = з/п (1,2: 200$ | 3,4: 400$ | 5,6: 600$, только на зелёном круге). 2-е значение = плюс ресурсы к общему, если профессия совпадает с талантом (1: +1, ..., 6: +6).'
+      })),
+      study: [
+        ...['Врач','Творец','Турист','Юрист','Экономист','Педагог','Инженер','Менеджер'].map(name => ({
+          kind:'edu', talent: name, title:`Учёба: ${name.toUpperCase()}`,
+          desc:'Бросьте кубик 1 раз = стоимость обучения (1: 100$, ..., 6: 600$). Совпадает с талантом: +1 рес. к общему. Совпадает с профессией: +400$ к з/п. Не совпадает: +200$ к з/п.'
+        })),
+        { kind:'training', title:'Учёба: ТРЕНИНГ', desc:'Бросьте кубик 2 раза. 1-е значение = стоимость тренинга (1: 100$, ..., 6: 600$). 2-е значение = получение ресурсов (1–6). ПЛЮС 1 ресурс к общему.' }
+      ],
+      forcemajeure: [
+        { effect:'realestate', title:'− недвижимость', desc:'Незастрахованный игрок теряет одну недвижимость (вклад A/B/C).' },
+        { effect:'goal', title:'− цель', desc:'Незастрахованный игрок теряет одну закрытую цель (если есть).' },
+        { effect:'skip', title:'stop 2 хода', desc:'Незастрахованный игрок пропускает 2 хода.' },
+        { effect:'resources', title:'− 100% ресурсов', desc:'Незастрахованный игрок теряет все ресурсы на руках.' },
+        { effect:'job', title:'− работа', desc:'Незастрахованный игрок теряет текущую работу.' },
+        { effect:'business', title:'− бизнес', desc:'Незастрахованный игрок теряет один бизнес (вклад A/B/C).' },
+        { effect:'money', title:'− 100% наличных денег', desc:'Незастрахованный игрок теряет все наличные деньги на руках.' }
+      ],
+      family: [
+        { kind:'child', title:'РОЖДЕНИЕ РЕБЕНКА', desc:'Бросьте кубик 2 раза: 1-е — стоимость родов (1: 100$, ..., 6: 600$), 2-е — пол (чёт: мальчик, нечёт: девочка) и ресурсы (1–6). +1 ресурс к общему ресурсу.' },
+        { kind:'vacation', title:'СЕМЕЙНЫЙ ОТДЫХ', desc:'Бросьте кубик 2 раза: 1-е — стоимость отдыха (1: 100$, ..., 6: 600$), 2-е — получаемые ресурсы × 2 (1+2, ..., 6+12 рес.).' },
+        { kind:'chores', title:'Хлопоты — отдай ресурсы детям', desc:'Бросьте кубик 1 раз (1–6 рес.). Сумма ресурсов умножается на количество детей.' },
+        { kind:'joy', title:'Порадуйся за Чадо — получи ресурсы от детей', desc:'Бросьте кубик 1 раз (1–6 рес.). Количество ресурсов умножается на количество детей.' },
+        { kind:'expenses', title:'Затраты на ребенка', desc:'Бросьте кубик 2 раза: 1-е — стоимость затрат (100$–600$), 2-е — получаемые ресурсы (1–6). Затраты и ресурсы умножаются на количество детей.' }
+      ]
+    };
+
+    // =========================================================================
+    // 2. APPLICATION STATE
+    // =========================================================================
+    const COLORS = ['#8b5cf6', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#ef4444'];
+    const COLOR_NAMES = {
+      '#8b5cf6': 'Фиолетовый',
+      '#10b981': 'Зелёный',
+      '#f59e0b': 'Золотой',
+      '#ec4899': 'Розовый',
+      '#06b6d4': 'Бирюзовый',
+      '#ef4444': 'Красный'
+    };
+
+    function humanPawnSvg(color, active = false) {
+      const stroke = active ? '#facc15' : '#ffffff';
+      const sw = active ? '2.4' : '1.8';
+      return `
+        <svg viewBox="0 0 40 56" class="w-8 h-11 sm:w-9 sm:h-12 block" xmlns="http://www.w3.org/2000/svg">
+          <ellipse cx="20" cy="51.5" rx="11" ry="3.2" fill="rgba(15,23,42,0.28)" />
+          <!-- Head -->
+          <circle cx="20" cy="9.5" r="6.2" fill="${color}" stroke="${stroke}" stroke-width="${sw}" />
+          <!-- Full human body silhouette (shoulders, arms, torso, two legs) -->
+          <path d="M12.2 18.2 C9.4 18.6 7.5 21 7.5 24 L7.5 34.5 C7.5 36.2 8.7 37.3 10.1 37.3 C11.4 37.3 12.4 36.3 12.5 34.9 L12.8 25.5 L13.8 25.5 L13.8 48.2 C13.8 50.1 15.2 51.3 16.9 51.3 C18.6 51.3 19.6 50.1 19.6 48.2 L19.6 35.8 L20.4 35.8 L20.4 48.2 C20.4 50.1 21.4 51.3 23.1 51.3 C24.8 51.3 26.2 50.1 26.2 48.2 L26.2 25.5 L27.2 25.5 L27.5 34.9 C27.6 36.3 28.6 37.3 29.9 37.3 C31.3 37.3 32.5 36.2 32.5 34.5 L32.5 24 C32.5 21 30.6 18.6 27.8 18.2 C25.4 17.8 14.6 17.8 12.2 18.2 Z"
+                fill="${color}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round" />
+          <!-- Subtle head highlight -->
+          <circle cx="17.8" cy="7.6" r="1.4" fill="rgba(255,255,255,0.45)" />
+        </svg>
+      `;
+    }
+
+    function createPlayer(id, name, color, dreamSlot, code, dreamText, goals, resources, talents) {
+      return {
+        id, name, color,
+        cellId: `v${[2,5,9,12,16,19][dreamSlot - 1]}`,
+        ring: 'violet',
+        dreamSlot,
+        dreamCellId: `v${[2,5,9,12,16,19][dreamSlot - 1]}`,
+        dreamCode: code,
+        born: false,
+        parentPayouts: 0, // max 2 x 2000$
+        cash: 0,
+        resources: 10,
+        birthEnergy: null,
+        powerHearts: 0,
+        spiritualPotential: 0,
+        dreamRealized: false,
+        hasSecondDieForever: false,
+        dream: dreamText,
+        supportPhrase: 'Где я — там успех и попутный поток!',
+        goals: goals.map((t, idx) => ({ num: idx + 1, text: t, costUE: idx < 3 ? 3000 : 5000, done: false })),
+        resourceSources: resources.map((t, idx) => ({ num: idx + 1, text: t, usedCount: 0 })),
+        talents: talents,
+        incomePlan: { A: 'Экспертная практика / консалтинг', B: 'Собственная онлайн-школа', C: 'Доходная недвижимость' },
+        businesses: [
+          { letter: 'A', invest: 0, pct: 40, isFranchise: false, res: 0 },
+          { letter: 'B', invest: 0, pct: 40, isFranchise: false, res: 0 },
+          { letter: 'C', invest: 0, pct: 40, isFranchise: false, res: 0 }
+        ],
+        job: { title: '', salary: 0, res: 0 },
+        educations: [],
+        children: [],
+        realEstate: [
+          { letter: 'A', invest: 0, pct: 20 },
+          { letter: 'B', invest: 0, pct: 20 },
+          { letter: 'C', invest: 0, pct: 20 }
+        ],
+        franchiseSoldInvest: 0,
+        capitalInvest: 0,
+        stocksInvest: 0,
+        creditTaken: 0,
+        creditPaid: false,
+        accumIns: { active: false, payments: 0, nextDueAt: null, completed: false },
+        riskIns: { active: false, expiresAt: null },
+        victoryPlan: ['Создать пассивный доход от 400$', 'Выгодно приобрести недвижимость', 'Повысить общий ресурс на +5', '', '', '', ''],
+        reflection: { stop: '', start: '', less: '', more: '' }
+      };
+    }
+
+    const state = {
+      activeTab: 'dream',
+      soundOn: true,
+      stopGameStage: 0,
+      blueRingOpen: false,
+      secondDieBuyable: false,
+      spiritualMultiplier: 10,
+      forceMajeureCount: 0,
+      planetGreeningCash: 0,
+      planetGreeningRes: 0,
+      currentPlayerIndex: 0,
+      turnPaid: false,
+      lastRoll: null, // { dice: [d1] or [d1, d2], options: [{cellId, ring, passedIncome, passedPower, steps}] }
+      pendingAwareness: null, // { type: 'income'|'power', expected: number, claimed: false }
+      teleportMode: false,
+      logs: [
+        { time: nowTime(), text: 'Сессия «Путь к Мечте» создана. Игроки готовы к первому ходу на фиолетовом круге.' }
+      ],
+      players: [
+        createPlayer(
+          1, 'Анна', COLORS[0], 1, [2, 5],
+          'Передача знаний и создание сообщества осознанных предпринимателей',
+          ['Запустить авторский онлайн-курс', 'Собрать команду из 3 человек', 'Отдых в горах с семьёй', 'Купить просторную квартиру', 'Открыть образовательный центр', 'Кругосветное путешествие'],
+          ['Утренняя прогулка в парке', 'Йога и дыхание', 'Чтение книг с чаем', 'Встречи с друзьями', 'Массаж и спа', 'Живая музыка', 'Путешествия к морю', 'Танцы', 'Творчество и рисование', 'Тишина на природе'],
+          ['Менеджер', 'Педагог', 'Творец']
+        ),
+        createPlayer(
+          2, 'Дмитрий', COLORS[1], 3, [1, 6],
+          'Стать мастером своего дела и построить технологичный бизнес',
+          ['Выйти на стабильный пассивный доход', 'Обновить автомобиль', 'Пробежать полумарафон', 'Загородный дом для семьи', 'Инвестиционный портфель', 'Благотворительный фонд для школ'],
+          ['Бег и спортзал', 'Баня по выходным', 'Книги по стратегии', 'Настольные игры с семьёй', 'Горные лыжи', 'Хороший кофе утром', 'Музыка в дороге', 'Рыбалка на озере', 'Путешествия на авто', 'Наставничество'],
+          ['Экономист', 'Инженер', 'Менеджер']
+        )
+      ]
+    };
+
+    // =========================================================================
+    // 3. HELPERS & FORMULAS (strictly from rules)
+    // =========================================================================
+    function dieSvg(val, size = 34) {
+      const pips = {
+        1: [[18,18]],
+        2: [[10,10],[26,26]],
+        3: [[10,10],[18,18],[26,26]],
+        4: [[10,10],[26,10],[10,26],[26,26]],
+        5: [[10,10],[26,10],[18,18],[10,26],[26,26]],
+        6: [[10,9],[26,9],[10,18],[26,18],[10,27],[26,27]]
+      }[val] || [[18,18]];
+      return `
+        <svg width="${size}" height="${size}" viewBox="0 0 36 36" class="block shrink-0" xmlns="http://www.w3.org/2000/svg">
+          <rect x="2" y="2" width="32" height="32" rx="7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+          ${pips.map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="3.1" fill="${val === 1 || val === 6 ? '#7c3aed' : '#1e293b'}" />`).join('')}
+        </svg>
+      `;
+    }
+
+    const DECK_META = {
+      opportunity:  { label: 'ВОЗМОЖНОСТЬ', icon: '💡', bg: 'from-emerald-600 to-teal-700', border: 'border-emerald-300/60', sub: 'Бизнес или Недвижимость' },
+      market:       { label: 'НОВОСТИ РЫНКА', icon: '📈', bg: 'from-amber-600 to-orange-700', border: 'border-amber-300/60', sub: 'Объявите всем эту новость' },
+      work:         { label: 'РАБОТА', icon: '💼', bg: 'from-teal-600 to-cyan-700', border: 'border-teal-300/60', sub: 'Вакансия по специальности' },
+      study:        { label: 'УЧЁБА', icon: '🎓', bg: 'from-cyan-600 to-sky-700', border: 'border-cyan-300/60', sub: 'Образование или тренинг' },
+      forcemajeure: { label: 'ФОРС-МАЖОР', icon: '🛑', bg: 'from-rose-700 to-red-800', border: 'border-rose-300/60', sub: 'Испытание на пути к Мечте' },
+      family:       { label: 'СЕМЬЯ', icon: '👪', bg: 'from-pink-600 to-fuchsia-700', border: 'border-pink-300/60', sub: 'Семейное событие' }
+    };
+
+    function nowTime() {
+      return new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function activePlayer() {
+      return state.players[state.currentPlayerIndex];
+    }
+
+    function calcActiveIncome(p) {
+      const bizSum = p.businesses.reduce((s, b) => s + Math.round((Number(b.invest) || 0) * ((Number(b.pct) || 0) / 100)), 0);
+      return bizSum + (Number(p.job.salary) || 0);
+    }
+
+    function calcPassiveIncome(p) {
+      const reSum = p.realEstate.reduce((s, r) => s + Math.round((Number(r.invest) || 0) * 0.2), 0);
+      const frSold = Math.round((Number(p.franchiseSoldInvest) || 0) * 0.1);
+      const frBought = p.businesses.reduce((s, b) => s + (b.isFranchise ? Math.round((Number(b.invest) || 0) * 0.1) : 0), 0);
+      const cap = Math.round((Number(p.capitalInvest) || 0) * 0.1);
+      return reSum + frSold + frBought + cap;
+    }
+
+    function calcTotalResource(p) {
+      const base = p.birthEnergy !== null ? p.birthEnergy : p.resources;
+      const bizRes = p.businesses.reduce((s, b) => s + (Number(b.invest) > 0 ? (Number(b.res) || 0) : 0), 0);
+      const jobRes = p.job.title ? (Number(p.job.res) || 0) : 0;
+      const kidsRes = p.children.length;
+      const eduBonus = p.educations.filter(e => e.matchesTalent || e.isTraining).length;
+      return Math.max(0, base + bizRes + jobRes + kidsRes + eduBonus);
+    }
+
+    function isInsured(p) {
+      const now = Date.now();
+      const riskOk = p.riskIns.active && p.riskIns.expiresAt && p.riskIns.expiresAt > now;
+      const accumOk = p.accumIns.active && !p.accumIns.completed && (!p.accumIns.nextDueAt || p.accumIns.nextDueAt >= now);
+      return riskOk || accumOk;
+    }
+
+    function addLog(text) {
+      state.logs.unshift({ time: nowTime(), text });
+      if (state.logs.length > 60) state.logs.pop();
+    }
+
+    // Web Audio API subtle SFX
+    let audioCtx = null;
+    function playTone(freq = 520, duration = 0.08, type = 'sine') {
+      if (!state.soundOn) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (e) {}
+    }
+
+    function showToast(msg, tone = 'info') {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      const colors = {
+        info: 'bg-slate-800 border-slate-600 text-slate-100',
+        success: 'bg-emerald-950/95 border-emerald-500/60 text-emerald-100',
+        warn: 'bg-amber-950/95 border-amber-500/60 text-amber-100',
+        error: 'bg-rose-950/95 border-rose-500/60 text-rose-100'
+      };
+      el.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl border text-xs font-medium shadow-xl transition-all ${colors[tone] || colors.info}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(8px)';
+        setTimeout(() => el.remove(), 250);
+      }, 4200);
+    }
+
+    // =========================================================================
+    // 4. MOVEMENT ENGINE (Clockwise + Ring Transitions)
+    // =========================================================================
+    function stepForwardOptions(cellId, currentRing) {
+      const cell = CELLS[cellId];
+      if (!cell) return [];
+      if (Array.isArray(cell.next)) {
+        return cell.next.map(nid => ({ cellId: nid, ring: currentRing }));
+      }
+      // Shared intersection: allow staying on currentRing OR switching to any connected ring clockwise
+      const results = [];
+      for (const [rKey, nid] of Object.entries(cell.next)) {
+        if (rKey === 'blue' && !state.blueRingOpen) continue;
+        results.push({ cellId: nid, ring: rKey });
+      }
+      return results;
+    }
+
+    function computeDestinations(startCellId, startRing, stepsList) {
+      const map = new Map();
+      for (const steps of stepsList) {
+        let frontier = [{ cellId: startCellId, ring: startRing, passedIncome: false, passedPower: false, crossedOwnDream: false }];
+        for (let s = 1; s <= steps; s++) {
+          const nextFrontier = [];
+          for (const node of frontier) {
+            const nextOpts = stepForwardOptions(node.cellId, node.ring);
+            for (const opt of nextOpts) {
+              const targetCell = CELLS[opt.cellId];
+              const p = activePlayer();
+              nextFrontier.push({
+                cellId: opt.cellId,
+                ring: opt.ring,
+                passedIncome: node.passedIncome || targetCell.type === 'income',
+                passedPower: node.passedPower || targetCell.type === 'power',
+                crossedOwnDream: node.crossedOwnDream || (opt.cellId === p.dreamCellId)
+              });
+            }
+          }
+          frontier = nextFrontier;
+        }
+        for (const endNode of frontier) {
+          const key = `${endNode.cellId}__${endNode.ring}`;
+          if (!map.has(key)) {
+            map.set(key, { ...endNode, steps });
+          }
+        }
+      }
+      return Array.from(map.values());
+    }
+
+    function getMoveCost(p) {
+      return RING_COST[p.ring] ?? 1;
+    }
+
+    // =========================================================================
+    // 5. TURN ACTIONS
+    // =========================================================================
+    function handlePayMove() {
+      const p = activePlayer();
+      const cost = getMoveCost(p);
+      if (cost === 0) {
+        state.turnPaid = true;
+        showToast('На красном круге ход бесплатный (0 ресурсов). Можно бросать кубик!', 'info');
+        renderAll();
+        return;
+      }
+      if (state.turnPaid) {
+        showToast('Ход уже оплачен!', 'info');
+        return;
+      }
+      p.resources = Math.max(0, p.resources - cost);
+      state.turnPaid = true;
+      playTone(620, 0.08);
+      addLog(`${p.name} осознанно оплатил(а) ход: -${cost} рес.`);
+      showToast(`Ход оплачен (-${cost} рес.). Бросайте кубик!`, 'success');
+      renderAll();
+    }
+
+    function handleRoll(numDice) {
+      const p = activePlayer();
+      if (state.lastRoll) {
+        showToast('Сначала выберите подсвеченную клетку на поле для перемещения.', 'warn');
+        return;
+      }
+      const cost = getMoveCost(p);
+      // Awareness penalty check!
+      if (cost > 0 && !state.turnPaid) {
+        const penalty = cost * 2;
+        p.resources = Math.max(0, p.resources - penalty);
+        state.planetGreeningRes += penalty;
+        state.turnPaid = true;
+        playTone(220, 0.18, 'sawtooth');
+        addLog(`Закон осознанности: ${p.name} бросил(а) кубик без оплаты — ${penalty} рес. ушли на озеленение планеты.`);
+        showToast(`Закон осознанности! Вы забыли оплатить ход — ${penalty} рес. ушли на озеленение планеты.`, 'warn');
+      }
+
+      if (numDice === 2) {
+        if (!p.hasSecondDieForever && state.secondDieBuyable) {
+          const passive = calcPassiveIncome(p);
+          if (p.cash < passive) {
+            showToast(`Недостаточно средств для выкупа 2-го кубика (нужно ${passive}$).`, 'error');
+            return;
+          }
+          p.cash -= passive;
+          addLog(`${p.name} выкупил(а) 2-й кубик «родителей» за пассивный доход (${passive}$).`);
+        }
+      }
+
+      const btn = document.getElementById(numDice === 2 ? 'rollTwoBtn' : 'rollOneBtn');
+      const finalD1 = Math.floor(Math.random() * 6) + 1;
+      const finalD2 = numDice === 2 ? Math.floor(Math.random() * 6) + 1 : null;
+      const dice = numDice === 2 ? [finalD1, finalD2] : [finalD1];
+      const stepsList = numDice === 2
+        ? Array.from(new Set([finalD1, finalD2, finalD1 + finalD2]))
+        : [finalD1];
+
+      if (btn) btn.classList.add('rolling');
+      playTone(420, 0.05, 'triangle');
+      let tick = 0;
+      const anim = setInterval(() => {
+        tick++;
+        const f1 = Math.floor(Math.random() * 6) + 1;
+        const f2 = Math.floor(Math.random() * 6) + 1;
+        const face1El = document.getElementById('dieFace1');
+        const face2El = document.getElementById('dieFace2');
+        if (numDice === 1 && face1El) face1El.innerHTML = dieSvg(f1, 34);
+        if (numDice === 2 && face2El) face2El.innerHTML = dieSvg(f1, 28) + dieSvg(f2, 28);
+        if (tick >= 6) {
+          clearInterval(anim);
+          if (btn) btn.classList.remove('rolling');
+          const destinations = computeDestinations(p.cellId, p.ring, stepsList);
+          state.lastRoll = { dice, destinations };
+          playTone(720, 0.1, 'triangle');
+          addLog(`${p.name} выбросил(а) кубик: ${dice.join(' и ')}.`);
+          renderAll();
+        }
+      }, 60);
+    }
+
+    function movePlayerTo(dest) {
+      const p = activePlayer();
+      const prevCell = p.cellId;
+      p.cellId = dest.cellId;
+      p.ring = dest.ring;
+      delete p.freeX;
+      delete p.freeY;
+      state.lastRoll = null;
+      state.teleportMode = false;
+      const cell = CELLS[dest.cellId];
+      playTone(580, 0.1);
+      addLog(`${p.name} перешёл(ла) на клетку «${cell.label}» (${RING_LABELS[p.ring]}).`);
+
+      // Check birth on Violet ring
+      if (!p.born && p.ring === 'violet') {
+        if (cell.type === 'income' || dest.crossedOwnDream) {
+          triggerBirth(p, cell.type === 'income' ? 'встал(а) на клетку «Доход»' : 'прошёл(ла) круг Мечты');
+          renderAll();
+          return;
+        } else if (cell.type === 'dream' && cell.id !== p.dreamCellId) {
+          showCellAction({
+            title: 'Чужая клетка Мечты — шанс родиться!',
+            body: `Ваш Код Мечты: <b>${p.dreamCode.join(' и ')}</b>. Бросьте кубик ещё раз: если выпадет одна из ваших цифр — вы родитесь!`,
+            actions: [{
+              label: 'Бросить кубик на рождение',
+              primary: true,
+              onClick: () => {
+                const r = Math.floor(Math.random() * 6) + 1;
+                if (p.dreamCode.includes(r)) {
+                  triggerBirth(p, `выбросил(а) ${r} из Кода Мечты на чужой Мечте`);
+                } else {
+                  showToast(`Выпало ${r} (нужно ${p.dreamCode.join(' или ')}). Пока на круге Мечты.`, 'info');
+                  addLog(`${p.name} бросил(а) на чужой Мечте: выпало ${r} (не совпало).`);
+                }
+                hideCellAction();
+                renderAll();
+              }
+            }]
+          });
+        }
+      }
+
+      // Check exact landing on Place of Power
+      if (cell.type === 'power') {
+        p.powerHearts += 1;
+        state.teleportMode = true;
+        showToast('Точно на Месте Силы! +1 значок везунчика ♥ и вы можете перейти на любую клетку текущего круга!', 'success');
+        addLog(`${p.name} точно встал(а) на Место Силы (+1 ♥) и получил(а) телепортацию по кругу.`);
+      }
+
+      // Awareness checks for passing Income or Place of Power (only after birth)
+      if (p.born && dest.passedIncome) {
+        const expected = p.ring === 'green'
+          ? calcActiveIncome(p) + calcPassiveIncome(p)
+          : calcPassiveIncome(p);
+        state.pendingAwareness = { type: 'income', expected, claimed: false };
+      } else if (p.born && dest.passedPower) {
+        const expected = calcTotalResource(p);
+        state.pendingAwareness = { type: 'power', expected, claimed: false };
+      }
+
+      // Trigger cell-specific interactive action
+      if (p.born) {
+        handleCellEffect(p, cell);
+      }
+
+      renderAll();
+    }
+
+    function triggerBirth(p, reason) {
+      p.born = true;
+      p.birthEnergy = p.resources;
+      p.cellId = 'inc_rb';
+      p.ring = 'red';
+      p.cash += 2000;
+      p.parentPayouts = 1;
+      if (state.stopGameStage < 1) state.stopGameStage = 1;
+      playTone(660, 0.12);
+      setTimeout(() => playTone(880, 0.18), 120);
+      addLog(`🎉 ${p.name} РОДИЛСЯ(ЛАСЬ) (${reason})! Перемещён(а) в «Роддом», +2000$ от родителей, Энергия рождения = ${p.birthEnergy}.`);
+      showToast(`С днём рождения, ${p.name}! +2000$ от родителей, Энергия рождения = ${p.birthEnergy}.`, 'success');
+    }
+
+    function handleAwarenessClaim() {
+      const req = state.pendingAwareness;
+      if (!req || req.claimed) return;
+      const p = activePlayer();
+      const inputEl = document.getElementById('awarenessInput');
+      const val = Number(inputEl.value);
+      if (!Number.isFinite(val) || val <= 0) {
+        showToast('Введите положительную сумму для запроса.', 'warn');
+        return;
+      }
+      req.claimed = true;
+      const unit = req.type === 'income' ? '$' : ' рес.';
+      if (val > req.expected) {
+        if (req.type === 'income') state.planetGreeningCash += req.expected;
+        else state.planetGreeningRes += req.expected;
+        playTone(210, 0.16, 'sawtooth');
+        addLog(`Осознанность: ${p.name} попросил(а) ${val}${unit} (положено ${req.expected}${unit}) — выплата ушла на озеленение планеты.`);
+        showToast(`Вы попросили больше положенного (${req.expected}${unit}). Сумма ушла на озеленение планеты.`, 'warn');
+      } else {
+        if (req.type === 'income') p.cash += val;
+        else p.resources += val;
+        const diff = req.expected - val;
+        if (diff > 0) {
+          if (req.type === 'income') state.planetGreeningCash += diff;
+          else state.planetGreeningRes += diff;
+          showToast(`Вселенная выдала ${val}${unit} (остаток ${diff}${unit} ушёл на озеленение).`, 'info');
+        } else {
+          playTone(740, 0.12);
+          showToast(`Точно! Вселенная выдала ${val}${unit}.`, 'success');
+        }
+        addLog(`${p.name} осознанно получил(а) ${val}${unit} (положено ${req.expected}${unit}).`);
+      }
+      state.pendingAwareness = null;
+      inputEl.value = '';
+      renderAll();
+    }
+
+    function handleEndTurn() {
+      const p = activePlayer();
+      if (state.pendingAwareness && !state.pendingAwareness.claimed) {
+        const req = state.pendingAwareness;
+        if (req.type === 'income') state.planetGreeningCash += req.expected;
+        else state.planetGreeningRes += req.expected;
+        addLog(`Осознанность: ${p.name} забыл(а) попросить ${req.type === 'income' ? 'доход' : 'ресурсы'} (${req.expected}) — ушло на озеленение.`);
+        showToast('Вы забыли попросить выплату до конца хода — она ушла на озеленение планеты.', 'warn');
+      }
+      state.pendingAwareness = null;
+      state.lastRoll = null;
+      state.turnPaid = false;
+      state.teleportMode = false;
+      hideCellAction();
+      state.currentPlayerIndex = (state.currentPlayerIndex + 1) % state.players.length;
+      playTone(440, 0.06);
+      renderAll();
+    }
+
+    // =========================================================================
+    // 6. CELL EFFECTS & MINI-CARD DRAWER
+    // =========================================================================
+    let activeCellAction = null;
+    function showCellAction(cfg) { activeCellAction = { ...cfg, flipped: !cfg.deckKey }; }
+    function hideCellAction() { activeCellAction = null; }
+
+    function handleCellEffect(p, cell) {
+      const lowHealth = p.birthEnergy !== null && p.resources < p.birthEnergy;
+      if (lowHealth && ['opportunity', 'work', 'study', 'goal'].includes(cell.type)) {
+        showCellAction({
+          title: 'Низкий уровень здоровья (ресурсов)',
+          body: `У вас ${p.resources} рес., что меньше Энергии рождения (${p.birthEnergy}). Клетка «${cell.label}» недоступна — восстановите силы на красном круге или Месте Силы.`,
+          actions: [{ label: 'Понятно', onClick: () => { hideCellAction(); renderAll(); } }]
+        });
+        return;
+      }
+
+      if (cell.type === 'resource') {
+        const src = p.resourceSources[cell.resNum - 1];
+        showCellAction({
+          title: `Клетка «Ресурс ${cell.resNum}»: ${src ? src.text : ''}`,
+          body: 'Бросьте 2 кубика: 1-й — стоимость (100$–600$), 2-й — сколько ресурсов получите.',
+          actions: [{
+            label: 'Бросить 2 кубика на сделку',
+            primary: true,
+            onClick: () => {
+              const price = (Math.floor(Math.random() * 6) + 1) * 100;
+              const res = Math.floor(Math.random() * 6) + 1;
+              showCellAction({
+                title: `Сделка на Ресурс ${cell.resNum}`,
+                body: `Выпало: заплатить <b>${price}$</b> и получить <b>+${res} рес.</b> (${src ? src.text : ''}).`,
+                actions: [
+                  {
+                    label: `Купить за ${price}$`,
+                    primary: true,
+                    onClick: () => {
+                      if (p.cash < price) { showToast('Не хватает наличных!', 'error'); return; }
+                      p.cash -= price;
+                      p.resources += res;
+                      if (src) src.usedCount += 1;
+                      addLog(`${p.name} купил(а) +${res} рес. за ${price}$ (Ресурс ${cell.resNum}).`);
+                      showToast(`+${res} рес. за ${price}$!`, 'success');
+                      hideCellAction();
+                      renderAll();
+                    }
+                  },
+                  { label: 'Отказаться', onClick: () => { hideCellAction(); renderAll(); } }
+                ]
+              });
+              renderAll();
+            }
+          }]
+        });
+      } else if (cell.type === 'opportunity') {
+        const card = DECKS.opportunity[Math.floor(Math.random() * DECKS.opportunity.length)];
+        showCellAction({
+          deckKey: 'opportunity',
+          title: card.title,
+          body: `${card.desc} Вы можете сразу внести вклад в таблице «Финансы» или отказаться.`,
+          actions: [
+            {
+              label: 'Открыть вкладку «Финансы»',
+              primary: true,
+              onClick: () => { state.activeTab = 'finance'; hideCellAction(); renderAll(); }
+            },
+            { label: 'Отказаться', onClick: () => { hideCellAction(); renderAll(); } }
+          ]
+        });
+      } else if (cell.type === 'market') {
+        const card = DECKS.market[Math.floor(Math.random() * DECKS.market.length)];
+        showCellAction({
+          deckKey: 'market',
+          title: card.title,
+          body: card.desc,
+          actions: [
+            card.kind === 'profession' ? {
+              label: 'Выплатить премию всем подходящим',
+              primary: true,
+              onClick: () => {
+                const hits = [];
+                state.players.forEach(pl => {
+                  if (pl.job.title && card.talents.includes(pl.job.title)) {
+                    pl.cash += Number(pl.job.salary) || 0;
+                    if (pl.job.res > 0) pl.resources += Number(pl.job.res);
+                    hits.push(`${pl.name} (+${pl.job.salary}$)`);
+                  }
+                });
+                const msg = hits.length ? `Премия выплачена: ${hits.join(', ')}` : `Ни у кого нет профессии ${card.talents.join(' или ')}.`;
+                addLog(`Новости рынка (${card.title}): ${msg}`);
+                showToast(msg, hits.length ? 'success' : 'info');
+                hideCellAction();
+                renderAll();
+              }
+            } : {
+              label: 'Бросить кубик Рынка',
+              primary: true,
+              onClick: () => {
+                const r = Math.floor(Math.random() * 6) + 1;
+                addLog(`Новости рынка (${card.title}): выпало ${r}.`);
+                showToast(`Новости рынка: на кубике выпало ${r}. ОБЪЯВИТЕ ВСЕМ ЭТУ НОВОСТЬ!`, 'info');
+                hideCellAction();
+                renderAll();
+              }
+            },
+            { label: 'Закрыть', onClick: () => { hideCellAction(); renderAll(); } }
+          ]
+        });
+      } else if (cell.type === 'work') {
+        const card = DECKS.work[Math.floor(Math.random() * DECKS.work.length)];
+        showCellAction({
+          deckKey: 'work',
+          title: card.title,
+          body: card.desc,
+          actions: [{
+            label: 'Бросить 2 кубика на условия',
+            primary: true,
+            onClick: () => {
+              const d1 = Math.floor(Math.random() * 6) + 1;
+              const d2 = Math.floor(Math.random() * 6) + 1;
+              const baseSal = d1 <= 2 ? 200 : d1 <= 4 ? 400 : 600;
+              const hasSameEdu = p.educations.some(e => e.talent === card.talent);
+              const hasAnyEdu = p.educations.length > 0;
+              const sal = baseSal + (hasSameEdu ? 400 : hasAnyEdu ? 200 : 0);
+              const matchesTalent = p.talents.includes(card.talent);
+              const resDelta = matchesTalent ? d2 : -d2;
+              showCellAction({
+                title: `Оффер: ${card.talent}`,
+                body: `Зарплата: <b>${sal}$</b> (на зелёном круге). Ресурс: <b>${resDelta > 0 ? '+' : ''}${resDelta}</b> (${matchesTalent ? 'совпадает с талантом!' : 'не ваш талант'}).`,
+                actions: [
+                  {
+                    label: 'Принять работу',
+                    primary: true,
+                    onClick: () => {
+                      p.job = { title: card.talent, salary: sal, res: resDelta };
+                      addLog(`${p.name} устроился(лась): ${card.talent} (з/п ${sal}$, рес. ${resDelta > 0 ? '+' : ''}${resDelta}).`);
+                      showToast(`Новая работа: ${card.talent}!`, 'success');
+                      hideCellAction();
+                      renderAll();
+                    }
+                  },
+                  { label: 'Отказаться', onClick: () => { hideCellAction(); renderAll(); } }
+                ]
+              });
+              renderAll();
+            }
+          }]
+        });
+      } else if (cell.type === 'study') {
+        const card = DECKS.study[Math.floor(Math.random() * DECKS.study.length)];
+        showCellAction({
+          deckKey: 'study',
+          title: card.title,
+          body: card.desc,
+          actions: [{
+            label: 'Узнать стоимость (кубик)',
+            primary: true,
+            onClick: () => {
+              const price = (Math.floor(Math.random() * 6) + 1) * 100;
+              const bonusRes = card.kind === 'training' ? (Math.floor(Math.random() * 6) + 1) : 0;
+              showCellAction({
+                title: card.title,
+                body: `Стоимость: <b>${price}$</b>.${card.kind === 'training' ? ` Разовый бонус: <b>+${bonusRes} рес.</b>` : ''} Открывает 2-й кубик навсегда!`,
+                actions: [
+                  {
+                    label: `Оплатить ${price}$`,
+                    primary: true,
+                    onClick: () => {
+                      if (p.cash < price) { showToast('Не хватает наличных!', 'error'); return; }
+                      p.cash -= price;
+                      p.hasSecondDieForever = true;
+                      if (bonusRes > 0) p.resources += bonusRes;
+                      const matches = card.talent ? p.talents.includes(card.talent) : false;
+                      p.educations.push({ title: card.title, talent: card.talent || '', matchesTalent: matches, isTraining: card.kind === 'training' });
+                      addLog(`${p.name} прошёл(ла) «${card.title}» за ${price}$ (открыт 2-й кубик!).`);
+                      showToast('Обучение пройдено! 2-й кубик открыт.', 'success');
+                      hideCellAction();
+                      renderAll();
+                    }
+                  },
+                  { label: 'Отказаться', onClick: () => { hideCellAction(); renderAll(); } }
+                ]
+              });
+              renderAll();
+            }
+          }]
+        });
+      } else if (cell.type === 'forcemajeure') {
+        state.forceMajeureCount += 1;
+        const scope = state.forceMajeureCount === 1
+          ? 'только на активного игрока'
+          : state.forceMajeureCount === 2
+            ? 'на игрока и его соседей'
+            : 'на всех незастрахованных игроков!';
+        const card = DECKS.forcemajeure[Math.floor(Math.random() * DECKS.forcemajeure.length)];
+        const protectedNow = isInsured(p);
+        showCellAction({
+          deckKey: 'forcemajeure',
+          title: `${card.title} (№${state.forceMajeureCount})`,
+          body: `${card.desc} Масштаб: <b>${scope}</b>. ${protectedNow ? '<span class="text-emerald-300 font-semibold">У вас активна страховка — вы защищены!</span>' : '<span class="text-rose-300 font-semibold">Страховки нет!</span>'}`,
+          actions: [
+            ...(!protectedNow ? [{
+              label: 'Применить эффект к игроку',
+              primary: true,
+              onClick: () => {
+                if (card.effect === 'money') p.cash = 0;
+                if (card.effect === 'resources') p.resources = 0;
+                if (card.effect === 'job') p.job = { title: '', salary: 0, res: 0 };
+                if (card.effect === 'business') {
+                  const b = p.businesses.find(x => x.invest > 0);
+                  if (b) { b.invest = 0; b.res = 0; }
+                }
+                if (card.effect === 'realestate') {
+                  const r = p.realEstate.find(x => x.invest > 0);
+                  if (r) { r.invest = 0; }
+                }
+                if (card.effect === 'goal') {
+                  const doneGoal = p.goals.find(g => g.done);
+                  if (doneGoal) doneGoal.done = false;
+                }
+                addLog(`⚡ Форс-мажор для ${p.name}: ${card.title}.`);
+                showToast(`Форс-мажор применён: ${card.title}`, 'error');
+                hideCellAction();
+                renderAll();
+              }
+            }] : []),
+            { label: 'Закрыть', onClick: () => { hideCellAction(); renderAll(); } }
+          ]
+        });
+      } else if (cell.type === 'family') {
+        if (p.children.length === 0) {
+          showCellAction({
+            deckKey: 'family',
+            title: 'Семья: Свадьба и первый ребёнок!',
+            body: 'Бросьте 2 кубика: 1-й — стоимость свадьбы (100$–600$), 2-й — пол (чёт — мальчик, нечёт — девочка) и разовые ресурсы (+1 к Общему ресурсу навсегда).',
+            actions: [{
+              label: 'Сыграть свадьбу!',
+              primary: true,
+              onClick: () => {
+                const cost = (Math.floor(Math.random() * 6) + 1) * 100;
+                const d2 = Math.floor(Math.random() * 6) + 1;
+                const gender = d2 % 2 === 0 ? 'Мальчик' : 'Девочка';
+                p.cash = Math.max(0, p.cash - cost);
+                p.resources += d2;
+                p.children.push({ name: `${gender} #1` });
+                addLog(`💐 У ${p.name} свадьба (-${cost}$) и родился(лась) ${gender} (+${d2} рес. разово, +1 к Общему ресурсу).`);
+                showToast(`Поздравляем! ${gender}, +${d2} рес. и +1 к Общему ресурсу!`, 'success');
+                hideCellAction();
+                renderAll();
+              }
+            }]
+          });
+        } else {
+          const card = DECKS.family[Math.floor(Math.random() * DECKS.family.length)];
+          showCellAction({
+            deckKey: 'family',
+            title: `Семья: ${card.title}`,
+            body: card.desc,
+            actions: [{ label: 'Понятно (отметить в Финансах)', primary: true, onClick: () => { hideCellAction(); renderAll(); } }]
+          });
+        }
+      } else if (cell.type === 'goal') {
+        const g = p.goals[cell.goalNum - 1];
+        showCellAction({
+          title: `Клетка «Цель ${cell.goalNum}»: ${g.text || 'Без названия'}`,
+          body: g.done
+            ? 'Эта цель уже выкуплена!'
+            : `Стоимость выкупа: <b>${g.costUE} у.е.</b> (Ресурсы × Деньги). Вы можете выкупить её во вкладке «Цели».`,
+          actions: [
+            ...(!g.done ? [{
+              label: 'Перейти к выкупу цели',
+              primary: true,
+              onClick: () => { state.activeTab = 'dream'; hideCellAction(); renderAll(); }
+            }] : []),
+            { label: 'Закрыть', onClick: () => { hideCellAction(); renderAll(); } }
+          ]
+        });
+      } else if (cell.type === 'charity' || cell.type === 'sponsorship') {
+        const isSponsor = cell.type === 'sponsorship';
+        const mult = p.ring === 'violet' ? 1 : 2;
+        showCellAction({
+          title: isSponsor ? 'Клетка «Спонсорство»' : 'Клетка «Благотворительность»',
+          body: `Обмен денег на Духовный Потенциал: за каждые 100$ вы получаете <b>${mult} рес.</b>${isSponsor ? ' (треть суммы уходит выбранному игроку).' : '.'}`,
+          actions: [{
+            label: 'Обменять 500$',
+            primary: true,
+            onClick: () => {
+              if (p.cash < 500) { showToast('Недостаточно наличных (нужно 500$).', 'error'); return; }
+              p.cash -= 500;
+              p.spiritualPotential += 5 * mult;
+              addLog(`${p.name} вложил(а) 500$ в ${isSponsor ? 'Спонсорство' : 'Благотворительность'} (+${5 * mult} Духовного Потенциала).`);
+              showToast(`+${5 * mult} к Духовному Потенциалу!`, 'success');
+              hideCellAction();
+              renderAll();
+            }
+          }, { label: 'Закрыть', onClick: () => { hideCellAction(); renderAll(); } }]
+        });
+      }
+    }
+
+    // =========================================================================
+    // 7. RENDERING
+    // =========================================================================
+    function renderPlayerBar() {
+      const bar = document.getElementById('playerBar');
+      bar.innerHTML = state.players.map((p, idx) => {
+        const isCur = idx === state.currentPlayerIndex;
+        return `
+          <button type="button" data-select-player="${idx}" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition border ${isCur ? 'bg-slate-800 border-amber-400/80 text-white shadow' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'}">
+            <span class="w-2.5 h-2.5 rounded-full" style="background:${p.color}"></span>
+            <span>${p.name}</span>
+          </button>
+        `;
+      }).join('') + (state.players.length < 6 ? `
+        <button type="button" id="addPlayerBtn" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-800/70 hover:bg-slate-700 text-slate-200 border border-slate-700 transition" title="Добавить игрока (максимум 6)">
+          <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
+          <span>${state.players.length}/6</span>
+        </button>
+      ` : '');
+
+      bar.querySelectorAll('[data-select-player]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.currentPlayerIndex = Number(btn.dataset.selectPlayer);
+          state.lastRoll = null;
+          state.teleportMode = false;
+          renderAll();
+        });
+      });
+      const addBtn = document.getElementById('addPlayerBtn');
+      if (addBtn) {
+        addBtn.addEventListener('click', openAddPlayerModal);
+      }
+    }
+
+    function renderActiveStrip() {
+      const p = activePlayer();
+      if (!p) {
+        document.getElementById('activePlayerStrip').innerHTML = `<div class="text-xs text-slate-300">Комната <b class="font-mono text-emerald-300">${mpRoomCode || ''}</b> создана. Ожидаем подключения игроков (до 6 человек)... Нажмите кнопку со ссылкой вверху, чтобы скопировать приглашение для Zoom.</div>`;
+        return;
+      }
+      const activeInc = calcActiveIncome(p);
+      const passiveInc = calcPassiveIncome(p);
+      const totalRes = calcTotalResource(p);
+      const doneGoals = p.goals.filter(g => g.done).length;
+      const insured = isInsured(p);
+
+      document.getElementById('stopGameBadgeText').textContent = `Стоп-игра ${state.stopGameStage}`;
+      document.getElementById('activePlayerStrip').innerHTML = `
+        <div class="flex items-center gap-2.5">
+          <button type="button" id="pickTokenBtn" class="w-10 h-11 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 flex items-center justify-center transition" title="Выбрать цвет фишки (человечка)">
+            ${humanPawnSvg(p.color, true).replace('w-8 h-11 sm:w-9 sm:h-12', 'w-7 h-9')}
+          </button>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="font-bold text-sm text-white">Ход: ${p.name}</span>
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">${RING_LABELS[p.ring]}</span>
+              ${insured ? '<span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Застрахован</span>' : ''}
+            </div>
+            <div class="text-[11px] text-slate-400">
+              Клетка: <span class="text-slate-200">${CELLS[p.cellId]?.label || ''}</span> · Код Мечты: <span class="text-violet-300 font-semibold">${p.dreamCode.join('-')}</span>
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 sm:gap-3 flex-wrap">
+          <div class="px-2.5 py-1 rounded-xl bg-slate-800/90 border border-slate-700 text-center">
+            <div class="text-[10px] text-slate-400">Наличные</div>
+            <div class="text-xs sm:text-sm font-bold text-emerald-400">${p.cash}$</div>
+          </div>
+          <div class="px-2.5 py-1 rounded-xl bg-slate-800/90 border border-slate-700 text-center">
+            <div class="text-[10px] text-slate-400">Ресурсы</div>
+            <div class="text-xs sm:text-sm font-bold text-amber-300">${p.resources} <span class="text-[10px] font-normal text-slate-400">/ рожд.${p.birthEnergy ?? '—'}</span></div>
+          </div>
+          <div class="px-2.5 py-1 rounded-xl bg-slate-800/90 border border-slate-700 text-center">
+            <div class="text-[10px] text-slate-400">Акт / Пасс</div>
+            <div class="text-xs sm:text-sm font-bold text-sky-300">${activeInc}$ / ${passiveInc}$</div>
+          </div>
+          <div class="px-2.5 py-1 rounded-xl bg-slate-800/90 border border-slate-700 text-center">
+            <div class="text-[10px] text-slate-400">Места Силы</div>
+            <div class="text-xs sm:text-sm font-bold text-pink-300">${totalRes} рес. · ♥${p.powerHearts}</div>
+          </div>
+          <div class="px-2.5 py-1 rounded-xl bg-slate-800/90 border border-slate-700 text-center">
+            <div class="text-[10px] text-slate-400">Цели</div>
+            <div class="text-xs sm:text-sm font-bold text-violet-300">${doneGoals}/6</div>
+          </div>
+        </div>
+      `;
+      const pickBtn = document.getElementById('pickTokenBtn');
+      if (pickBtn) pickBtn.addEventListener('click', openPickTokenModal);
+    }
+
+    function openPickTokenModal() {
+      const p = activePlayer();
+      const usedByOthers = new Set(state.players.filter(x => x.id !== p.id).map(x => x.color));
+      openModal(`
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-bold text-white">Выбор фишки для «${p.name}»</h3>
+            <button type="button" id="closeModalBtn" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <p class="text-xs text-slate-300">Выберите цвет силуэта человечка. Фишку можно перемещать по полю вручную перетаскиванием (или ходить по броску кубика).</p>
+          <div class="grid grid-cols-3 gap-2.5">
+            ${COLORS.map(col => {
+              const isMine = p.color === col;
+              const isTaken = usedByOthers.has(col);
+              return `
+                <button type="button" data-pick-color="${col}" ${isTaken ? 'disabled' : ''} class="p-3 rounded-xl border flex flex-col items-center gap-1.5 transition ${isMine ? 'bg-violet-600/25 border-amber-400 text-white' : isTaken ? 'bg-slate-900 border-slate-800 opacity-40 cursor-not-allowed' : 'bg-slate-800/70 hover:bg-slate-700 border-slate-700 text-slate-200'}">
+                  ${humanPawnSvg(col, isMine)}
+                  <span class="text-[11px] font-semibold">${COLOR_NAMES[col]}</span>
+                  ${isTaken ? '<span class="text-[9px] text-slate-400">Занята</span>' : isMine ? '<span class="text-[9px] text-amber-300">Ваша</span>' : ''}
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `);
+      document.querySelectorAll('[data-pick-color]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          p.color = btn.dataset.pickColor;
+          addLog(`${p.name} выбрал(а) фишку: ${COLOR_NAMES[p.color]}.`);
+          closeModal();
+          renderAll();
+        });
+      });
+    }
+
+    function renderBoard() {
+      const overlay = document.getElementById('boardOverlay');
+      const p = activePlayer();
+      if (!p) { overlay.innerHTML = ''; return; }
+      const reachableMap = new Map();
+      if (state.lastRoll) {
+        state.lastRoll.destinations.forEach(d => reachableMap.set(d.cellId, d));
+      }
+
+      let html = '';
+
+      // 1. Clickable cell hotspots overlaid on the artwork
+      for (const cell of Object.values(CELLS)) {
+        const isReachable = reachableMap.has(cell.id);
+        const isTeleportTarget = state.teleportMode && (cell.ring === p.ring || (cell.rings && cell.rings.includes(p.ring))) && cell.id !== p.cellId;
+        const size = cell.ring === 'violet' ? '6.6%' : '5.2%';
+        const cls = (isReachable || isTeleportTarget) ? 'cell-hotspot cell-reachable' : 'cell-hotspot';
+        html += `<button type="button" data-cell="${cell.id}" class="${cls}" style="left:${cell.x}%; top:${cell.y}%; width:${size}; height:${size};" title="${cell.label}"></button>`;
+      }
+
+      // 2. Completed goal green check badges right on the blue ring
+      p.goals.forEach(g => {
+        if (!g.done) return;
+        const gc = CELLS[`b_g${g.num}`];
+        if (!gc) return;
+        html += `
+          <div class="dream-marker w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[11px] font-bold shadow border-2 border-white" style="left:${gc.x + 2.2}%; top:${gc.y - 2.2}%;">✓</div>
+        `;
+      });
+
+      // 3. Dream Code markers on Violet ring
+      state.players.forEach((pl, i) => {
+        const dc = CELLS[pl.dreamCellId];
+        if (!dc) return;
+        const offsetX = (i - (state.players.length - 1) / 2) * 1.6;
+        html += `
+          <div class="dream-marker px-1.5 py-0.5 rounded-md text-[9px] font-bold text-white shadow border border-white/90" style="left:${dc.x + offsetX}%; top:${dc.y - 4.0}%; background:${pl.color};">
+            ${pl.dreamCode.join('·')}
+          </div>
+        `;
+      });
+
+      // 4. Player tokens (offset gently when sharing the same cell)
+      const cellOccupants = {};
+      state.players.forEach(pl => {
+        if (!cellOccupants[pl.cellId]) cellOccupants[pl.cellId] = [];
+        cellOccupants[pl.cellId].push(pl);
+      });
+
+      state.players.forEach((pl, idx) => {
+        const c = CELLS[pl.cellId];
+        if (!c) return;
+        const group = cellOccupants[pl.cellId];
+        const posInGroup = group.indexOf(pl);
+        const angle = (posInGroup / group.length) * Math.PI * 2;
+        const radius = group.length > 1 ? 2.1 : 0;
+        const px = pl.freeX !== undefined ? pl.freeX : (c.x + Math.cos(angle) * radius);
+        const py = pl.freeY !== undefined ? pl.freeY : (c.y + Math.sin(angle) * radius);
+        const isCur = idx === state.currentPlayerIndex;
+        html += `
+          <div class="player-token ${isCur ? 'active-token' : ''}" data-token-idx="${idx}"
+               style="left:${px}%; top:${py}%;" title="${pl.name} — можно перетащить по полю вручную">
+            ${humanPawnSvg(pl.color, isCur)}
+            <span class="absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-1 py-0 rounded bg-slate-900/90 text-white text-[8px] font-bold whitespace-nowrap shadow border border-white/40">${pl.name}</span>
+          </div>
+        `;
+      });
+
+      overlay.innerHTML = html;
+
+      // Bind hotspot clicks & hover
+      // Drag-and-drop for free manual movement of human silhouette tokens
+      overlay.querySelectorAll('[data-token-idx]').forEach(tok => {
+        tok.addEventListener('pointerdown', e => {
+          e.preventDefault();
+          e.stopPropagation();
+          const idx = Number(tok.dataset.tokenIdx);
+          const pl = state.players[idx];
+          const rect = overlay.getBoundingClientRect();
+          tok.classList.add('dragging');
+          tok.setPointerCapture(e.pointerId);
+
+          const onMove = ev => {
+            const xPct = Math.max(2, Math.min(98, ((ev.clientX - rect.left) / rect.width) * 100));
+            const yPct = Math.max(2, Math.min(98, ((ev.clientY - rect.top) / rect.height) * 100));
+            tok.style.left = `${xPct}%`;
+            tok.style.top = `${yPct}%`;
+          };
+
+          const onUp = ev => {
+            tok.classList.remove('dragging');
+            tok.removeEventListener('pointermove', onMove);
+            tok.removeEventListener('pointerup', onUp);
+            const xPct = Math.max(2, Math.min(98, ((ev.clientX - rect.left) / rect.width) * 100));
+            const yPct = Math.max(2, Math.min(98, ((ev.clientY - rect.top) / rect.height) * 100));
+
+            // Snap to nearest cell if within 6.5%, otherwise stay freely where dropped
+            let nearest = null;
+            let bestDist = 999;
+            for (const cell of Object.values(CELLS)) {
+              const d = Math.hypot(cell.x - xPct, cell.y - yPct);
+              if (d < bestDist) { bestDist = d; nearest = cell; }
+            }
+            if (nearest && bestDist <= 6.5) {
+              pl.cellId = nearest.id;
+              if (nearest.ring !== 'shared') pl.ring = nearest.ring;
+              else if (nearest.rings && !nearest.rings.includes(pl.ring)) pl.ring = nearest.rings[0];
+              delete pl.freeX;
+              delete pl.freeY;
+              playTone(540, 0.06);
+              addLog(`${pl.name} вручную переместил(а) фишку на клетку «${nearest.label}».`);
+              state.currentPlayerIndex = idx;
+              if (pl.born) handleCellEffect(pl, nearest);
+            } else {
+              pl.freeX = xPct;
+              pl.freeY = yPct;
+            }
+            state.currentPlayerIndex = idx;
+            renderAll();
+          };
+
+          tok.addEventListener('pointermove', onMove);
+          tok.addEventListener('pointerup', onUp);
+        });
+      });
+
+      overlay.querySelectorAll('[data-cell]').forEach(btn => {
+        const cid = btn.dataset.cell;
+        btn.addEventListener('mouseenter', () => {
+          document.getElementById('hoverCellLabel').textContent = CELLS[cid].label;
+        });
+        btn.addEventListener('click', () => {
+          if (reachableMap.has(cid)) {
+            movePlayerTo(reachableMap.get(cid));
+          } else if (state.teleportMode) {
+            const cell = CELLS[cid];
+            if (cell.ring === p.ring || (cell.rings && cell.rings.includes(p.ring))) {
+              movePlayerTo({ cellId: cid, ring: p.ring, passedIncome: false, passedPower: false, crossedOwnDream: false });
+            }
+          } else {
+            showToast(`Клетка «${CELLS[cid].label}». Бросьте кубик, чтобы увидеть доступные ходы.`, 'info');
+          }
+        });
+      });
+    }
+
+    function renderTurnControls() {
+      const p = activePlayer();
+      if (!p) return;
+      const cost = getMoveCost(p);
+      const payBtn = document.getElementById('payMoveBtn');
+      const payLabel = document.getElementById('payMoveBtnLabel');
+      if (cost === 0) {
+        payLabel.textContent = 'Ход бесплатный (0 рес.)';
+        payBtn.className = 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 text-emerald-300 border border-emerald-500/30 font-semibold text-xs sm:text-sm';
+      } else if (state.turnPaid) {
+        payLabel.textContent = `Оплачено (${cost} рес.) ✓`;
+        payBtn.className = 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 font-semibold text-xs sm:text-sm';
+      } else {
+        payLabel.textContent = `Оплатить ход (${cost} рес.)`;
+        payBtn.className = 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs sm:text-sm transition shadow';
+      }
+
+      const rollTwoBtn = document.getElementById('rollTwoBtn');
+      const rollTwoLabel = document.getElementById('rollTwoBtnLabel');
+      const canRollTwo = (p.hasSecondDieForever && p.ring !== 'violet') || state.secondDieBuyable;
+      rollTwoBtn.disabled = !canRollTwo;
+      const d1Shown = state.lastRoll ? state.lastRoll.dice[0] : 5;
+      const d2aShown = (state.lastRoll && state.lastRoll.dice.length === 2) ? state.lastRoll.dice[0] : 3;
+      const d2bShown = (state.lastRoll && state.lastRoll.dice.length === 2) ? state.lastRoll.dice[1] : 6;
+      const f1 = document.getElementById('dieFace1');
+      const f2 = document.getElementById('dieFace2');
+      if (f1) f1.innerHTML = dieSvg(d1Shown, 34);
+      if (f2) f2.innerHTML = dieSvg(d2aShown, 28) + dieSvg(d2bShown, 28);
+      const v1l = document.getElementById('dieVal1Label');
+      const v2l = document.getElementById('dieVal2Label');
+      if (v1l) v1l.textContent = state.lastRoll && state.lastRoll.dice.length === 1 ? `выпало: ${d1Shown}` : 'нажмите';
+      if (p.hasSecondDieForever && p.ring !== 'violet') {
+        rollTwoLabel.textContent = '2 кубика';
+        if (v2l) v2l.textContent = state.lastRoll && state.lastRoll.dice.length === 2 ? `выпало: ${d2aShown} и ${d2bShown}` : 'навык открыт';
+      } else if (state.secondDieBuyable) {
+        rollTwoLabel.textContent = '2 кубика';
+        if (v2l) v2l.textContent = `выкуп ${calcPassiveIncome(p)}$`;
+      } else {
+        rollTwoLabel.textContent = '2 кубика';
+        if (v2l) v2l.textContent = 'закрыто';
+      }
+
+      const diceBox = document.getElementById('diceResultBox');
+      if (state.lastRoll) {
+        diceBox.classList.remove('hidden');
+        diceBox.classList.add('inline-flex', 'dice-pop');
+        diceBox.innerHTML = `<i data-lucide="dices" class="w-4 h-4"></i> Выпало: ${state.lastRoll.dice.join(' + ')} → выберите клетку`;
+      } else {
+        diceBox.classList.add('hidden');
+        diceBox.classList.remove('inline-flex');
+      }
+
+      // Awareness Claim Panel
+      const awPanel = document.getElementById('awarenessPanel');
+      if (state.pendingAwareness && !state.pendingAwareness.claimed) {
+        awPanel.classList.remove('hidden');
+        const isInc = state.pendingAwareness.type === 'income';
+        document.getElementById('awarenessTitle').textContent = isInc ? 'Клетка «Доход»!' : 'Клетка «Место Силы»!';
+        document.getElementById('awarenessDesc').textContent = isInc
+          ? '«Вселенная, дай мне, пожалуйста, ... денег» (введите точную сумму дохода).'
+          : '«Вселенная, дай мне ... ресурсов» (введите ваш Общий ресурс на Месте Силы).';
+      } else {
+        awPanel.classList.add('hidden');
+      }
+
+      // Cell Action Panel
+      const caPanel = document.getElementById('cellActionPanel');
+      if (activeCellAction) {
+        caPanel.classList.remove('hidden');
+        const meta = activeCellAction.deckKey ? DECK_META[activeCellAction.deckKey] : null;
+        if (meta) {
+          caPanel.innerHTML = `
+            <div class="card-flip-scene">
+              <div id="flipCardInner" class="card-flip-inner ${activeCellAction.flipped ? 'is-flipped' : ''}">
+                <!-- FRONT: Deck Cover (Click to Flip) -->
+                <div id="flipCardFront" class="card-face card-face-front p-5 bg-gradient-to-br ${meta.bg} border-2 ${meta.border} shadow-lg flex flex-col items-center justify-center text-center gap-1.5 select-none">
+                  <div class="text-3xl">${meta.icon}</div>
+                  <div class="text-base font-extrabold tracking-wider text-white">${meta.label}</div>
+                  <div class="text-[11px] text-white/85">${meta.sub}</div>
+                  <div class="mt-2 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/20 text-[11px] font-semibold text-white">
+                    <span>Нажмите, чтобы перевернуть карточку</span>
+                  </div>
+                </div>
+                <!-- BACK: Randomly Drawn Card Content -->
+                <div class="card-face card-face-back p-4 bg-slate-900 border-2 ${meta.border} shadow-lg flex flex-col justify-between gap-2.5">
+                  <div class="space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[10px] font-bold uppercase tracking-wider text-amber-300">${meta.label}</span>
+                      <span class="text-[10px] text-slate-400">Вытянута случайно</span>
+                    </div>
+                    <div class="font-bold text-sm text-white">${activeCellAction.title}</div>
+                    <div class="text-xs text-slate-200 leading-relaxed">${activeCellAction.body}</div>
+                  </div>
+                  <div class="flex flex-wrap gap-2 pt-1">
+                    ${activeCellAction.actions.map((a, i) => `
+                      <button type="button" data-ca-idx="${i}" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition ${a.primary ? 'bg-violet-600 hover:bg-violet-500 text-white' : 'bg-slate-700 hover:bg-slate-600 text-slate-200'}">${a.label}</button>
+                    `).join('')}
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+          const front = document.getElementById('flipCardFront');
+          const inner = document.getElementById('flipCardInner');
+          if (front && inner) {
+            front.addEventListener('click', () => {
+              activeCellAction.flipped = true;
+              inner.classList.add('is-flipped');
+              playTone(640, 0.09, 'triangle');
+              setTimeout(() => playTone(820, 0.08, 'sine'), 80);
+            });
+          }
+        } else {
+          caPanel.innerHTML = `
+            <div class="flex flex-col gap-2.5">
+              <div class="font-bold text-sm text-white">${activeCellAction.title}</div>
+              <div class="text-xs text-slate-300 leading-relaxed">${activeCellAction.body}</div>
+              <div class="flex flex-wrap gap-2">
+                ${activeCellAction.actions.map((a, i) => `
+                  <button type="button" data-ca-idx="${i}" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition ${a.primary ? 'bg-violet-600 hover:bg-violet-500 text-white' : 'bg-slate-700 hover:bg-slate-600 text-slate-200'}">${a.label}</button>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        }
+        caPanel.querySelectorAll('[data-ca-idx]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const act = activeCellAction.actions[Number(btn.dataset.caIdx)];
+            if (act && act.onClick) act.onClick();
+          });
+        });
+      } else {
+        caPanel.classList.add('hidden');
+      }
+    }
+
+    function renderTabs() {
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const active = btn.dataset.tab === state.activeTab;
+        btn.classList.toggle('border-violet-500', active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('bg-slate-900/80', active);
+        btn.classList.toggle('border-transparent', !active);
+        if (!active && btn.dataset.tab !== 'host') btn.classList.add('text-slate-400');
+      });
+
+      const box = document.getElementById('tabContent');
+      if (state.activeTab === 'dream') renderDreamTab(box);
+      else if (state.activeTab === 'finance') renderFinanceTab(box);
+      else if (state.activeTab === 'plan') renderPlanTab(box);
+      else renderHostTab(box);
+    }
+
+    // --- TAB 1: DREAM, GOALS, RESOURCES ---
+    function renderDreamTab(box) {
+      const p = activePlayer();
+      if (!p) { box.innerHTML = '<div class="text-xs text-slate-400 p-2">Ожидание игроков...</div>'; return; }
+      const targetSp = (p.birthEnergy ?? 10) * state.spiritualMultiplier;
+      box.innerHTML = `
+        <div class="space-y-3">
+          <div class="p-3 rounded-xl bg-violet-500/10 border border-violet-500/30 space-y-2">
+            <div class="flex items-center justify-between">
+              <label class="text-xs font-bold text-violet-200 uppercase tracking-wide">Мечта (ради чего живу)</label>
+              <span class="text-[11px] text-violet-300">Духовный потенциал: <b>${p.spiritualPotential} / ${targetSp}</b></span>
+            </div>
+            <textarea id="dreamInput" rows="2" class="w-full rounded-lg bg-slate-950/80 border border-slate-700 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-violet-400">${p.dream}</textarea>
+          </div>
+
+          <!-- 6 Goals -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-bold uppercase tracking-wide text-slate-300">6 Целей (1–3: 3000 у.е. · 4–6: 5000 у.е.)</h3>
+              <span class="text-[11px] text-slate-400">Закрыто: ${p.goals.filter(g => g.done).length}/6</span>
+            </div>
+            ${p.goals.map((g, idx) => `
+              <div class="p-2.5 rounded-xl border ${g.done ? 'bg-emerald-950/30 border-emerald-500/40' : 'bg-slate-800/60 border-slate-700/80'} flex items-center gap-2">
+                <span class="w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold shrink-0 ${g.done ? 'bg-emerald-500 text-slate-950' : 'bg-sky-500/20 text-sky-300'}">${g.num}</span>
+                <input type="text" data-goal-text="${idx}" value="${g.text.replace(/"/g, '&quot;')}" class="flex-1 bg-transparent text-xs text-white focus:outline-none border-b border-transparent focus:border-slate-500 py-0.5" placeholder="Цель ${g.num}..." />
+                ${g.done
+                  ? `<span class="text-[11px] font-semibold text-emerald-400 shrink-0">Выкуплена ✓</span>`
+                  : `<button type="button" data-buy-goal="${idx}" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold shrink-0 transition">Выкупить</button>`
+                }
+              </div>
+            `).join('')}
+          </div>
+
+          <!-- 10 Resource Sources -->
+          <div class="space-y-1.5">
+            <h3 class="text-xs font-bold uppercase tracking-wide text-slate-300">10 Источников сил и ресурсов</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              ${p.resourceSources.map((r, idx) => `
+                <div class="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-slate-800/50 border border-slate-700/70">
+                  <span class="text-[10px] font-bold text-red-400 w-4">${r.num}.</span>
+                  <input type="text" data-res-text="${idx}" value="${r.text.replace(/"/g, '&quot;')}" class="flex-1 bg-transparent text-xs text-slate-200 focus:outline-none min-w-0" />
+                  ${r.usedCount > 0 ? `<span class="px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 text-[10px] font-bold">×${r.usedCount}</span>` : ''}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('dreamInput').addEventListener('input', e => { p.dream = e.target.value; });
+      box.querySelectorAll('[data-goal-text]').forEach(inp => {
+        inp.addEventListener('input', e => { p.goals[Number(inp.dataset.goalText)].text = e.target.value; });
+      });
+      box.querySelectorAll('[data-res-text]').forEach(inp => {
+        inp.addEventListener('input', e => { p.resourceSources[Number(inp.dataset.resText)].text = e.target.value; });
+      });
+      box.querySelectorAll('[data-buy-goal]').forEach(btn => {
+        btn.addEventListener('click', () => openBuyGoalModal(Number(btn.dataset.buyGoal)));
+      });
+    }
+
+    function openBuyGoalModal(goalIdx) {
+      const p = activePlayer();
+      const g = p.goals[goalIdx];
+      if (p.creditTaken > 0 && !p.creditPaid) {
+        showToast('Нельзя выкупать цели, пока не возвращён кредит!', 'error');
+        return;
+      }
+      const combos = g.costUE === 3000 ? GOAL_COMBOS_3000 : GOAL_COMBOS_5000;
+      openModal(`
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-bold text-white">Выкуп: Цель ${g.num} (${g.costUE} у.е.)</h3>
+            <button type="button" id="closeModalBtn" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <p class="text-xs text-slate-300">«${g.text || 'Без названия'}». У вас сейчас: <b>${p.cash}$</b> и <b>${p.resources} рес.</b> Выберите удобную комбинацию (Ресурсы × Деньги):</p>
+          <div class="grid grid-cols-2 gap-2">
+            ${combos.map((c, i) => {
+              const ok = p.cash >= c.m && p.resources >= c.r;
+              return `
+                <button type="button" data-combo="${i}" ${ok ? '' : 'disabled'} class="p-2.5 rounded-xl border text-left transition ${ok ? 'bg-slate-800 hover:bg-sky-600/30 border-sky-500/40 text-white' : 'bg-slate-900 border-slate-800 text-slate-500 cursor-not-allowed'}">
+                  <div class="text-sm font-bold">${c.r} рес. × ${c.m}$</div>
+                  <div class="text-[10px] ${ok ? 'text-sky-300' : 'text-slate-600'}">${ok ? 'Доступно' : 'Не хватает'}</div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `);
+      document.querySelectorAll('[data-combo]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const c = combos[Number(btn.dataset.combo)];
+          p.cash -= c.m;
+          p.resources -= c.r;
+          g.done = true;
+          playTone(780, 0.14);
+          addLog(`🎯 ${p.name} выкупил(а) Цель ${g.num} («${g.text}») за ${c.r} рес. и ${c.m}$!`);
+          showToast(`Цель ${g.num} выкуплена!`, 'success');
+          if (p.goals.every(x => x.done)) {
+            p.cellId = p.dreamCellId;
+            p.ring = 'violet';
+            if (state.stopGameStage < 8) state.stopGameStage = 8;
+            addLog(`🌟 ${p.name} закрыл(а) все 6 целей и вышел(ла) на фиолетовый круг Мечты!`);
+            showToast('Все 6 целей закрыты! Вы вышли на круг Мечты!', 'success');
+          }
+          closeModal();
+          renderAll();
+        });
+      });
+    }
+
+    // --- TAB 2: FINANCE ---
+    function renderFinanceTab(box) {
+      const p = activePlayer();
+      if (!p) { box.innerHTML = '<div class="text-xs text-slate-400 p-2">Ожидание игроков...</div>'; return; }
+      const actInc = calcActiveIncome(p);
+      const passInc = calcPassiveIncome(p);
+      const totRes = calcTotalResource(p);
+
+      const accumLeft = p.accumIns.active && p.accumIns.nextDueAt
+        ? Math.max(0, Math.ceil((p.accumIns.nextDueAt - Date.now()) / 60000))
+        : null;
+      const riskLeft = p.riskIns.active && p.riskIns.expiresAt
+        ? Math.max(0, Math.ceil((p.riskIns.expiresAt - Date.now()) / 60000))
+        : null;
+
+      box.innerHTML = `
+        <div class="space-y-4">
+          <!-- Summary Cards -->
+          <div class="grid grid-cols-3 gap-2">
+            <div class="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
+              <div class="text-[10px] text-emerald-200">Активный (зелёный)</div>
+              <div class="text-base font-bold text-emerald-400">${actInc}$</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/30">
+              <div class="text-[10px] text-sky-200">Пассивный (все круги)</div>
+              <div class="text-base font-bold text-sky-400">${passInc}$</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30">
+              <div class="text-[10px] text-amber-200">На Месте Силы</div>
+              <div class="text-base font-bold text-amber-300">${totRes} рес.</div>
+            </div>
+          </div>
+
+          <!-- Active Income Table -->
+          <div class="p-3 rounded-xl bg-slate-800/50 border border-slate-700/80 space-y-2">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-bold uppercase text-emerald-300">Активный доход (Бизнесы 40% / Франшиза 20%)</h3>
+            </div>
+            <div class="space-y-1.5">
+              ${p.businesses.map((b, i) => `
+                <div class="grid grid-cols-12 gap-1.5 items-center text-xs">
+                  <span class="col-span-1 font-bold text-slate-300">${b.letter}</span>
+                  <input type="number" step="500" min="0" data-biz-inv="${i}" value="${b.invest}" class="col-span-4 px-2 py-1 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs" placeholder="Вклад $" />
+                  <select data-biz-pct="${i}" class="col-span-3 px-1.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-slate-200 text-[11px]">
+                    <option value="40" ${b.pct === 40 ? 'selected' : ''}>Биз 40%</option>
+                    <option value="20" ${b.pct === 20 ? 'selected' : ''}>Фр 20%+10%</option>
+                  </select>
+                  <input type="number" min="-2" max="5" data-biz-res="${i}" value="${b.res}" class="col-span-2 px-1.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-amber-300 text-xs text-center" title="Ресурс бизнеса" />
+                  <span class="col-span-2 text-right font-semibold text-emerald-400">${Math.round(b.invest * b.pct / 100)}$</span>
+                </div>
+              `).join('')}
+            </div>
+            <div class="pt-2 border-t border-slate-700/60 flex items-center justify-between text-xs">
+              <span class="text-slate-400">Работа: <b class="text-white">${p.job.title || 'Нет'}</b></span>
+              <span class="text-slate-300">З/п: <b>${p.job.salary}$</b> · Рес: <b>${p.job.res > 0 ? '+' : ''}${p.job.res}</b></span>
+            </div>
+            <div class="text-[11px] text-slate-400">
+              Образование: <span class="text-slate-200">${p.educations.length ? p.educations.map(e => e.title).join(', ') : 'Пока нет'}</span>
+            </div>
+          </div>
+
+          <!-- Passive Income Table -->
+          <div class="p-3 rounded-xl bg-slate-800/50 border border-slate-700/80 space-y-2">
+            <h3 class="text-xs font-bold uppercase text-sky-300">Пассивный доход (Недвижимость 20%, Франшиза и Капитал 10%)</h3>
+            ${p.realEstate.map((r, i) => `
+              <div class="grid grid-cols-12 gap-2 items-center text-xs">
+                <span class="col-span-3 text-slate-300 font-semibold">Недв. ${r.letter}</span>
+                <input type="number" step="500" min="0" data-re-inv="${i}" value="${r.invest}" class="col-span-5 px-2 py-1 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs" placeholder="Вклад $" />
+                <span class="col-span-2 text-slate-400 text-center">20%</span>
+                <span class="col-span-2 text-right font-semibold text-sky-400">${Math.round(r.invest * 0.2)}$</span>
+              </div>
+            `).join('')}
+            <div class="grid grid-cols-12 gap-2 items-center text-xs pt-1 border-t border-slate-700/60">
+              <span class="col-span-3 text-slate-300">Франшиза (сеть)</span>
+              <input type="number" step="1000" min="0" id="frSoldInput" value="${p.franchiseSoldInvest}" class="col-span-5 px-2 py-1 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs" />
+              <span class="col-span-2 text-slate-400 text-center">10%</span>
+              <span class="col-span-2 text-right font-semibold text-sky-400">${Math.round(p.franchiseSoldInvest * 0.1)}$</span>
+            </div>
+            <div class="grid grid-cols-12 gap-2 items-center text-xs">
+              <span class="col-span-3 text-slate-300">Капитал (банк)</span>
+              <input type="number" step="1000" min="0" id="capitalInput" value="${p.capitalInvest}" class="col-span-5 px-2 py-1 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs" />
+              <span class="col-span-2 text-slate-400 text-center">10%</span>
+              <span class="col-span-2 text-right font-semibold text-sky-400">${Math.round(p.capitalInvest * 0.1)}$</span>
+            </div>
+          </div>
+
+          <!-- Stocks & Insurance & Credit -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div class="p-3 rounded-xl bg-slate-800/50 border border-slate-700/80 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-200">Акции</span>
+                <span class="text-xs font-bold text-amber-300">${p.stocksInvest}$</span>
+              </div>
+              <div class="flex gap-1.5">
+                <input type="number" id="stockAddInput" min="300" step="100" value="300" class="w-20 px-2 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white" />
+                <button type="button" id="buyStockBtn" class="flex-1 px-2 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-semibold text-white">Вложить</button>
+              </div>
+              <button type="button" id="checkStockBtn" ${p.stocksInvest <= 0 ? 'disabled' : ''} class="w-full py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-xs font-semibold text-white">
+                Проверить курс (кубик)
+              </button>
+            </div>
+
+            <div class="p-3 rounded-xl bg-slate-800/50 border border-slate-700/80 space-y-2">
+              <div class="text-xs font-bold text-slate-200">Страхование и Кредит</div>
+              <button type="button" id="accumInsBtn" ${p.accumIns.completed ? 'disabled' : ''} class="w-full py-1.5 px-2 rounded-lg bg-emerald-600/80 hover:bg-emerald-500 disabled:opacity-40 text-[11px] font-semibold text-white">
+                ${p.accumIns.completed ? 'Накопит. завершена (3000$)' : `Накопит. взнос 500$ (${p.accumIns.payments}/3)${accumLeft !== null ? ` · ${accumLeft}м` : ''}`}
+              </button>
+              <button type="button" id="riskInsBtn" class="w-full py-1.5 px-2 rounded-lg bg-sky-600/80 hover:bg-sky-500 text-[11px] font-semibold text-white">
+                Рисковая 400$/час ${riskLeft ? `(активна ${riskLeft}м)` : ''}
+              </button>
+              <button type="button" id="creditBtn" class="w-full py-1.5 px-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-[11px] font-semibold text-slate-200">
+                ${p.creditTaken > 0 && !p.creditPaid ? `Вернуть кредит (${p.creditTaken * 2}$)` : p.creditPaid ? 'Кредит закрыт ✓' : `Взять кредит (до ${passInc}$)`}
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      // Bind inputs
+      box.querySelectorAll('[data-biz-inv]').forEach(el => {
+        el.addEventListener('change', () => {
+          p.businesses[Number(el.dataset.bizInv)].invest = Math.max(0, Number(el.value) || 0);
+          renderAll();
+        });
+      });
+      box.querySelectorAll('[data-biz-pct]').forEach(el => {
+        el.addEventListener('change', () => {
+          const b = p.businesses[Number(el.dataset.bizPct)];
+          b.pct = Number(el.value);
+          b.isFranchise = b.pct === 20;
+          renderAll();
+        });
+      });
+      box.querySelectorAll('[data-biz-res]').forEach(el => {
+        el.addEventListener('change', () => {
+          p.businesses[Number(el.dataset.bizRes)].res = Number(el.value) || 0;
+          renderAll();
+        });
+      });
+      box.querySelectorAll('[data-re-inv]').forEach(el => {
+        el.addEventListener('change', () => {
+          p.realEstate[Number(el.dataset.reInv)].invest = Math.max(0, Number(el.value) || 0);
+          renderAll();
+        });
+      });
+      document.getElementById('frSoldInput').addEventListener('change', e => {
+        p.franchiseSoldInvest = Math.max(0, Number(e.target.value) || 0);
+        renderAll();
+      });
+      document.getElementById('capitalInput').addEventListener('change', e => {
+        p.capitalInvest = Math.max(0, Number(e.target.value) || 0);
+        renderAll();
+      });
+
+      document.getElementById('buyStockBtn').addEventListener('click', () => {
+        const amt = Math.max(300, Number(document.getElementById('stockAddInput').value) || 0);
+        if (p.cash < amt) { showToast('Не хватает наличных для покупки акций.', 'error'); return; }
+        p.cash -= amt;
+        p.stocksInvest += amt;
+        addLog(`${p.name} вложил(а) ${amt}$ в акции.`);
+        renderAll();
+      });
+
+      document.getElementById('checkStockBtn').addEventListener('click', () => {
+        const r = Math.floor(Math.random() * 6) + 1;
+        const mults = { 1: 1/3, 2: 0.5, 3: 1, 4: 1, 5: 2, 6: 3 };
+        const oldVal = p.stocksInvest;
+        const newVal = Math.round(oldVal * mults[r]);
+        p.stocksInvest = newVal;
+        addLog(`Курс акций (${p.name}): выпало ${r} → ${oldVal}$ стали ${newVal}$.`);
+        showToast(`На кубике ${r}: акции ${oldVal}$ → ${newVal}$!`, newVal >= oldVal ? 'success' : 'warn');
+        renderAll();
+      });
+
+      document.getElementById('accumInsBtn').addEventListener('click', () => {
+        if (p.accumIns.completed) return;
+        if (p.cash < 500) { showToast('Нужно 500$ на взнос!', 'error'); return; }
+        p.cash -= 500;
+        p.accumIns.active = true;
+        p.accumIns.payments += 1;
+        const intervalMin = state.players.length <= 4 ? 20 : 30;
+        if (p.accumIns.payments >= 3) {
+          p.accumIns.completed = true;
+          p.accumIns.nextDueAt = null;
+          p.cash += 3000;
+          addLog(`🛡 ${p.name} внёс(ла) 3-й взнос накопительного страхования и получил(а) 3000$!`);
+          showToast('Накопительное страхование завершено: +3000$!', 'success');
+        } else {
+          p.accumIns.nextDueAt = Date.now() + intervalMin * 60000;
+          addLog(`🛡 ${p.name} внёс(ла) взнос ${p.accumIns.payments}/3 (500$). Следующий через ${intervalMin} мин.`);
+          showToast(`Взнос ${p.accumIns.payments}/3 оплачен! Вы защищены на ${intervalMin} мин.`, 'success');
+        }
+        renderAll();
+      });
+
+      document.getElementById('riskInsBtn').addEventListener('click', () => {
+        if (p.cash < 400) { showToast('Нужно 400$ на рисковую страховку!', 'error'); return; }
+        p.cash -= 400;
+        p.riskIns.active = true;
+        p.riskIns.expiresAt = Date.now() + 60 * 60000;
+        addLog(`🛡 ${p.name} оформил(а) рисковую страховку на 1 час (400$).`);
+        showToast('Рисковая страховка активна на 1 час!', 'success');
+        renderAll();
+      });
+
+      document.getElementById('creditBtn').addEventListener('click', () => {
+        if (p.creditPaid) return;
+        if (p.creditTaken > 0) {
+          const repay = p.creditTaken * 2;
+          if (p.cash < repay) { showToast(`Нужно ${repay}$ для возврата кредита.`, 'error'); return; }
+          p.cash -= repay;
+          p.creditPaid = true;
+          addLog(`${p.name} погасил(а) кредит (${repay}$).`);
+          showToast('Кредит погашен! Теперь можно выкупать цели.', 'success');
+        } else {
+          if (passInc <= 0) { showToast('Кредит доступен только при наличии пассивного дохода.', 'warn'); return; }
+          p.creditTaken = passInc;
+          p.cash += passInc;
+          addLog(`${p.name} взял(а) кредит ${passInc}$ (вернуть ${passInc * 2}$).`);
+          showToast(`Кредит ${passInc}$ получен (к возврату ${passInc * 2}$).`, 'info');
+        }
+        renderAll();
+      });
+    }
+
+    // --- TAB 3: TALENTS, VICTORY PLAN & REFLECTION ---
+    function renderPlanTab(box) {
+      const p = activePlayer();
+      if (!p) { box.innerHTML = '<div class="text-xs text-slate-400 p-2">Ожидание игроков...</div>'; return; }
+      box.innerHTML = `
+        <div class="space-y-4">
+          <!-- Talents -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-bold uppercase text-slate-300">Таланты к деятельности (выберите 3–5)</h3>
+              <span class="text-[11px] text-violet-300">Выбрано: ${p.talents.length}</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              ${TALENTS.map(t => {
+                const on = p.talents.includes(t.name);
+                return `
+                  <button type="button" data-talent="${t.name}" class="p-2 rounded-xl border text-left transition ${on ? 'bg-violet-600/25 border-violet-400 text-white' : 'bg-slate-800/40 border-slate-700/70 text-slate-400 hover:text-slate-200'}">
+                    <div class="text-xs font-bold">${t.name}</div>
+                    <div class="text-[10px] opacity-80 leading-tight">${t.desc}</div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- Support Phrase -->
+          <div class="space-y-1">
+            <label class="text-xs font-bold uppercase text-slate-300">Фраза поддержки</label>
+            <input type="text" id="supportPhraseInp" value="${p.supportPhrase.replace(/"/g, '&quot;')}" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-amber-200 focus:outline-none focus:border-amber-400" />
+          </div>
+
+          <!-- Victory Plan (Stop-game 4) -->
+          <div class="space-y-1.5">
+            <h3 class="text-xs font-bold uppercase text-slate-300">Мой план победы (Стоп-игра 4)</h3>
+            ${p.victoryPlan.map((line, i) => `
+              <div class="flex items-center gap-2">
+                <span class="text-[11px] text-slate-500 w-4">${i + 1}.</span>
+                <input type="text" data-vplan="${i}" value="${line.replace(/"/g, '&quot;')}" placeholder="Шаг к победе..." class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-800/60 border border-slate-700/80 text-xs text-white focus:outline-none focus:border-violet-400" />
+              </div>
+            `).join('')}
+          </div>
+
+          <!-- Post-game Reflection -->
+          <div class="space-y-2 pt-2 border-t border-slate-800">
+            <h3 class="text-xs font-bold uppercase text-slate-300">После игры для ускорения целей</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input type="text" data-refl="stop" value="${p.reflection.stop.replace(/"/g, '&quot;')}" placeholder="1. Перестану делать..." class="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white" />
+              <input type="text" data-refl="start" value="${p.reflection.start.replace(/"/g, '&quot;')}" placeholder="2. Начну делать..." class="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white" />
+              <input type="text" data-refl="less" value="${p.reflection.less.replace(/"/g, '&quot;')}" placeholder="3. Буду делать меньше..." class="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white" />
+              <input type="text" data-refl="more" value="${p.reflection.more.replace(/"/g, '&quot;')}" placeholder="4. Буду делать больше..." class="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white" />
+            </div>
+            <button type="button" id="exportSheetBtn" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-white flex items-center justify-center gap-2 transition">
+              <i data-lucide="download" class="w-4 h-4"></i>
+              <span>Скачать заполненный бланк (.txt)</span>
+            </button>
+          </div>
+        </div>
+      `;
+
+      box.querySelectorAll('[data-talent]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const t = btn.dataset.talent;
+          if (p.talents.includes(t)) p.talents = p.talents.filter(x => x !== t);
+          else p.talents.push(t);
+          renderAll();
+        });
+      });
+      document.getElementById('supportPhraseInp').addEventListener('input', e => { p.supportPhrase = e.target.value; });
+      box.querySelectorAll('[data-vplan]').forEach(inp => {
+        inp.addEventListener('input', e => { p.victoryPlan[Number(inp.dataset.vplan)] = e.target.value; });
+      });
+      box.querySelectorAll('[data-refl]').forEach(inp => {
+        inp.addEventListener('input', e => { p.reflection[inp.dataset.refl] = e.target.value; });
+      });
+      document.getElementById('exportSheetBtn').addEventListener('click', exportPlayerSheet);
+    }
+
+    function exportPlayerSheet() {
+      const p = activePlayer();
+      const lines = [
+        `БЛАНК ИГРЫ «ПУТЬ К МЕЧТЕ» — ${p.name}`,
+        `Код Мечты: ${p.dreamCode.join('-')} | Энергия рождения: ${p.birthEnergy ?? '—'} | Места Силы: ${p.powerHearts}`,
+        `МЕЧТА: ${p.dream}`,
+        `Фраза поддержки: ${p.supportPhrase}`,
+        ``,
+        `ЦЕЛИ:`,
+        ...p.goals.map(g => `${g.num}. [${g.done ? 'ВЫКУПЛЕНА' : 'в процессе'}] ${g.text} (${g.costUE} у.е.)`),
+        ``,
+        `ФИНАНСЫ: Наличные ${p.cash}$ | Активный доход ${calcActiveIncome(p)}$ | Пассивный доход ${calcPassiveIncome(p)}$ | Общий ресурс ${calcTotalResource(p)}`,
+        `ТАЛАНТЫ: ${p.talents.join(', ')}`,
+        ``,
+        `МОЙ ПЛАН ПОБЕДЫ:`,
+        ...p.victoryPlan.filter(Boolean).map((v, i) => `${i + 1}. ${v}`),
+        ``,
+        `ПОСЛЕ ИГРЫ:`,
+        `- Перестану делать: ${p.reflection.stop}`,
+        `- Начну делать: ${p.reflection.start}`,
+        `- Буду делать меньше: ${p.reflection.less}`,
+        `- Буду делать больше: ${p.reflection.more}`
+      ].join('\n');
+
+      const blob = new Blob([lines], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `blank_${p.name}.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Бланк скачан!', 'success');
+    }
+
+    // --- TAB 4: FACILITATOR (HOST) PANEL ---
+    function renderHostTab(box) {
+      const richest = [...state.players].sort((a, b) => calcPassiveIncome(b) - calcPassiveIncome(a))[0] || { name: '—', cash: 0, realEstate: [], businesses: [], franchiseSoldInvest: 0, capitalInvest: 0 };
+      const luckiest = [...state.players].sort((a, b) => b.powerHearts - a.powerHearts)[0] || { name: '—', powerHearts: 0 };
+
+      box.innerHTML = `
+        <div class="space-y-4">
+          <!-- Stop-Game Controls -->
+          <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-bold uppercase text-amber-300">Управление этапами (Стоп-игры)</h3>
+              <span class="text-[11px] text-amber-200">Озеленение: ${state.planetGreeningCash}$ / ${state.planetGreeningRes} рес.</span>
+            </div>
+            <select id="stopGameSelect" class="w-full px-2.5 py-2 rounded-xl bg-slate-950 border border-amber-500/40 text-xs text-white">
+              ${STOP_GAMES.map((s, idx) => `<option value="${idx}" ${state.stopGameStage === idx ? 'selected' : ''}>${s}</option>`).join('')}
+            </select>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <label class="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                <input type="checkbox" id="toggleBlueRing" ${state.blueRingOpen ? 'checked' : ''} class="rounded accent-sky-500" />
+                <span>Открыть Голубой круг</span>
+              </label>
+              <label class="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                <input type="checkbox" id="toggleSecondDie" ${state.secondDieBuyable ? 'checked' : ''} class="rounded accent-indigo-500" />
+                <span>2-й кубик (за пасс.)</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- All Players Quick Controls -->
+          <div class="space-y-2">
+            <h3 class="text-xs font-bold uppercase text-slate-300">Игроки (ручные корректировки Вселенной)</h3>
+            ${state.players.map((pl, idx) => `
+              <div class="p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/80 space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full" style="background:${pl.color}"></span>
+                    <span class="font-bold text-white">${pl.name}</span>
+                    <span class="text-slate-400">${pl.cash}$ · ${pl.resources} рес.</span>
+                  </div>
+                  ${!pl.born
+                    ? `<button type="button" data-host-birth="${idx}" class="px-2 py-0.5 rounded bg-violet-600 hover:bg-violet-500 text-[10px] font-semibold text-white">Родить</button>`
+                    : pl.parentPayouts < 2
+                      ? `<button type="button" data-host-parents="${idx}" class="px-2 py-0.5 rounded bg-emerald-600/80 hover:bg-emerald-500 text-[10px] font-semibold text-white">+2000$ (2-й раз)</button>`
+                      : `<span class="text-[10px] text-slate-500">Род. 2/2</span>`
+                  }
+                </div>
+                <div class="flex flex-wrap gap-1">
+                  <button type="button" data-adj="${idx}:cash:500" class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-700 text-[10px] text-emerald-300">+500$</button>
+                  <button type="button" data-adj="${idx}:cash:-500" class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-700 text-[10px] text-rose-300">-500$</button>
+                  <button type="button" data-adj="${idx}:res:1" class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-700 text-[10px] text-amber-300">+1 рес.</button>
+                  <button type="button" data-adj="${idx}:res:-1" class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-700 text-[10px] text-rose-300">-1 рес.</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          <!-- Winners Leaderboard -->
+          <div class="p-3 rounded-xl bg-slate-800/40 border border-slate-700/70 space-y-1 text-xs">
+            <div class="font-bold text-slate-200 mb-1">Текущие лидеры номинаций</div>
+            <div class="flex justify-between"><span class="text-slate-400">Самый богатый (пасс. доход):</span><span class="font-semibold text-sky-300">${richest.name} (${calcPassiveIncome(richest)}$)</span></div>
+            <div class="flex justify-between"><span class="text-slate-400">Самый везучий (Места Силы):</span><span class="font-semibold text-pink-300">${luckiest.name} (♥${luckiest.powerHearts})</span></div>
+            <div class="flex justify-between"><span class="text-slate-400">Срабатываний Форс-мажора:</span><span class="font-semibold text-amber-300">${state.forceMajeureCount}</span></div>
+          </div>
+
+          <!-- Event Log -->
+          <div class="space-y-1.5">
+            <h3 class="text-xs font-bold uppercase text-slate-300">Журнал событий</h3>
+            <div class="max-h-40 overflow-y-auto custom-scroll space-y-1 pr-1">
+              ${state.logs.map(l => `
+                <div class="text-[11px] text-slate-300 bg-slate-950/60 px-2.5 py-1.5 rounded-lg border border-slate-800">
+                  <span class="text-slate-500 mr-1.5">${l.time}</span>${l.text}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('stopGameSelect').addEventListener('change', e => {
+        state.stopGameStage = Number(e.target.value);
+        if (state.stopGameStage >= 5) state.blueRingOpen = true;
+        if (state.stopGameStage >= 6) state.secondDieBuyable = true;
+        addLog(`Ведущий переключил этап: Стоп-игра ${state.stopGameStage}.`);
+        renderAll();
+      });
+      document.getElementById('toggleBlueRing').addEventListener('change', e => {
+        state.blueRingOpen = e.target.checked;
+        addLog(`Голубой круг Целей ${state.blueRingOpen ? 'ОТКРЫТ' : 'закрыт'} ведущим.`);
+        renderAll();
+      });
+      document.getElementById('toggleSecondDie').addEventListener('change', e => {
+        state.secondDieBuyable = e.target.checked;
+        renderAll();
+      });
+      box.querySelectorAll('[data-host-birth]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          triggerBirth(state.players[Number(btn.dataset.hostBirth)], 'договор со Вселенной / решение ведущего');
+          renderAll();
+        });
+      });
+      box.querySelectorAll('[data-host-parents]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const pl = state.players[Number(btn.dataset.hostParents)];
+          pl.cash += 2000;
+          pl.parentPayouts = 2;
+          addLog(`Ведущий выдал ${pl.name} вторые 2000$ от родителей.`);
+          showToast(`${pl.name} получил(а) вторые 2000$ от родителей!`, 'success');
+          renderAll();
+        });
+      });
+      box.querySelectorAll('[data-adj]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const [idx, field, delta] = btn.dataset.adj.split(':');
+          const pl = state.players[Number(idx)];
+          if (field === 'cash') pl.cash = Math.max(0, pl.cash + Number(delta));
+          else pl.resources = Math.max(0, pl.resources + Number(delta));
+          renderAll();
+        });
+      });
+    }
+
+    // =========================================================================
+    // 8. MODALS (Add Player & Help)
+    // =========================================================================
+    function openModal(html) {
+      const backdrop = document.getElementById('modalBackdrop');
+      const box = document.getElementById('modalBox');
+      box.innerHTML = html;
+      backdrop.classList.remove('hidden');
+      lucide.createIcons();
+      const closeBtn = document.getElementById('closeModalBtn');
+      if (closeBtn) closeBtn.addEventListener('click', closeModal);
+    }
+
+    function closeModal() {
+      document.getElementById('modalBackdrop').classList.add('hidden');
+    }
+
+    function openAddPlayerModal() {
+      const usedSlots = state.players.map(p => p.dreamSlot);
+      const freeSlot = [1, 2, 3, 4, 5, 6].find(s => !usedSlots.includes(s)) || 1;
+      openModal(`
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-bold text-white">Добавить игрока</h3>
+            <button type="button" id="closeModalBtn" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <div class="space-y-3">
+            <div>
+              <label class="text-xs text-slate-400">Имя игрока</label>
+              <input id="newPlName" type="text" placeholder="Например, Елена" class="mt-1 w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
+            </div>
+            <div>
+              <label class="text-xs text-slate-400">Мечта</label>
+              <input id="newPlDream" type="text" placeholder="Ради чего стоит жить..." class="mt-1 w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
+            </div>
+            <div>
+              <label class="text-xs text-slate-400">Выберите цвет фишки (человечка)</label>
+              <div id="newPlColorGrid" class="mt-1.5 grid grid-cols-6 gap-1.5">
+                ${COLORS.map((col, idx) => {
+                  const taken = state.players.some(pl => pl.color === col);
+                  return `<button type="button" data-new-col="${col}" ${taken ? 'disabled' : ''} class="p-1.5 rounded-xl border flex items-center justify-center transition ${taken ? 'opacity-30 cursor-not-allowed border-slate-800 bg-slate-900' : idx === state.players.length ? 'border-amber-400 bg-violet-600/25' : 'border-slate-700 bg-slate-800/70 hover:bg-slate-700'}">${humanPawnSvg(col, false).replace('w-8 h-11 sm:w-9 sm:h-12', 'w-6 h-8')}</button>`;
+                }).join('')}
+              </div>
+            </div>
+            <button type="button" id="confirmAddPlBtn" class="w-full py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-semibold text-sm transition">Добавить за стол</button>
+          </div>
+        </div>
+      `);
+      let pickedColor = COLORS.find(c => !state.players.some(pl => pl.color === c)) || COLORS[0];
+      document.querySelectorAll('[data-new-col]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          pickedColor = btn.dataset.newCol;
+          document.querySelectorAll('[data-new-col]').forEach(b => {
+            b.classList.remove('border-amber-400', 'bg-violet-600/25');
+            b.classList.add('border-slate-700');
+          });
+          btn.classList.add('border-amber-400', 'bg-violet-600/25');
+          btn.classList.remove('border-slate-700');
+        });
+      });
+      document.getElementById('confirmAddPlBtn').addEventListener('click', () => {
+        const name = (document.getElementById('newPlName').value || '').trim() || `Игрок ${state.players.length + 1}`;
+        const dream = (document.getElementById('newPlDream').value || '').trim() || 'Реализовать своё предназначение';
+        const code = [Math.floor(Math.random() * 6) + 1, Math.floor(Math.random() * 6) + 1];
+        const color = pickedColor;
+        const np = createPlayer(
+          Date.now(), name, color, freeSlot, code, dream,
+          ['Цель 1', 'Цель 2', 'Цель 3', 'Цель 4', 'Цель 5', 'Цель 6'],
+          ['Отдых', 'Спорт', 'Книги', 'Общение', 'Природа', 'Музыка', 'Творчество', 'Путешествия', 'Семья', 'Благодарность'],
+          ['Менеджер', 'Творец']
+        );
+        state.players.push(np);
+        state.currentPlayerIndex = state.players.length - 1;
+        addLog(`К игре присоединился(лась) ${name} (Код Мечты: ${code.join('-')}).`);
+        closeModal();
+        renderAll();
+      });
+    }
+
+    function openHelpModal() {
+      openModal(`
+        <div class="space-y-3 text-xs text-slate-300 leading-relaxed">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-bold text-white">Памятка по прототипу «Путь к Мечте»</h3>
+            <button type="button" id="closeModalBtn" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <p><b>1. Закон осознанности:</b> перед броском кубика нажмите <b>«Оплатить ход»</b> (Фиолетовый и Голубой = 1 рес., Зелёный = 2 рес., Красный = 0 рес.). Если бросить без оплаты — спишется двойной штраф на озеленение планеты.</p>
+          <p><b>2. Рождение:</b> все начинают на своей клетке «Мечта» с 10 ресурсами. Встаньте на «Доход», пройдите полный круг или выбросите цифру Кода Мечты на чужой Мечте — вы переместитесь в «Роддом» с +2000$ от родителей.</p>
+          <p><b>3. Прохождение «Дохода» и «Места Силы»:</b> система не начисляет выплаты автоматически — появится поле запроса, куда игрок сам вводит точную сумму и нажимает «Попросить».</p>
+          <p><b>4. Панель ведущего:</b> во вкладке <b>«Ведущий»</b> можно переключать 9 Стоп-игр, открывать Голубой круг, включать 2-й кубик, выдавать вторые 2000$ от родителей и смотреть журнал событий.</p>
+        </div>
+      `);
+    }
+
+    // =========================================================================
+    // 9. INIT & GLOBAL LISTENERS
+    // =========================================================================
+    function renderAll() {
+      renderPlayerBar();
+      renderActiveStrip();
+      renderBoard();
+      renderTurnControls();
+      renderTabs();
+      lucide.createIcons();
+    }
+
+    document.getElementById('payMoveBtn').addEventListener('click', handlePayMove);
+    document.getElementById('rollOneBtn').addEventListener('click', () => handleRoll(1));
+    document.getElementById('rollTwoBtn').addEventListener('click', () => handleRoll(2));
+    document.getElementById('endTurnBtn').addEventListener('click', handleEndTurn);
+    document.getElementById('awarenessClaimBtn').addEventListener('click', handleAwarenessClaim);
+    document.getElementById('helpModalBtn').addEventListener('click', openHelpModal);
+    document.getElementById('soundToggleBtn').addEventListener('click', () => {
+      state.soundOn = !state.soundOn;
+      const icon = document.querySelector('#soundToggleBtn i');
+      if (icon) icon.setAttribute('data-lucide', state.soundOn ? 'volume-2' : 'volume-x');
+      lucide.createIcons();
+    });
+    document.getElementById('modalBackdrop').addEventListener('click', e => {
+      if (e.target.id === 'modalBackdrop') closeModal();
+    });
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.activeTab = btn.dataset.tab;
+        renderTabs();
+        lucide.createIcons();
+      });
+    });
+
+    renderAll();
+
+    // =========================================================================
+    // 10. FIREBASE FIRESTORE REAL-TIME MULTIPLAYER (my-way-to-dreamm)
+    // =========================================================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyAm8olGtAeCI6DC-jXiOgCDyaBmx4cImv8",
+      authDomain: "my-way-to-dreamm.firebaseapp.com",
+      projectId: "my-way-to-dreamm",
+      storageBucket: "my-way-to-dreamm.firebasestorage.app",
+      messagingSenderId: "411223242605",
+      appId: "1:411223242605:web:4d32a1ce9dd243d6facc64",
+      measurementId: "G-N19RXDET4G"
+    };
+
+    let db = null;
+    try {
+      firebase.initializeApp(firebaseConfig);
+      db = firebase.firestore();
+    } catch (err) {
+      console.warn('Firebase init error:', err);
+    }
+
+    let mpRoomCode = null;
+    let mpRole = 'offline'; // 'host' | 'player' | 'offline'
+    let mpMyPlayerId = null;
+    let mpUnsub = null;
+    let mpApplyingRemote = false;
+    let mpSaveTimer = null;
+
+    function genRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let out = '';
+      for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+      return out;
+    }
+
+    function serializeState() {
+      return JSON.parse(JSON.stringify({
+        stopGameStage: state.stopGameStage,
+        blueRingOpen: state.blueRingOpen,
+        secondDieBuyable: state.secondDieBuyable,
+        spiritualMultiplier: state.spiritualMultiplier,
+        forceMajeureCount: state.forceMajeureCount,
+        planetGreeningCash: state.planetGreeningCash,
+        planetGreeningRes: state.planetGreeningRes,
+        currentPlayerIndex: state.currentPlayerIndex,
+        turnPaid: state.turnPaid,
+        lastRoll: state.lastRoll,
+        pendingAwareness: state.pendingAwareness,
+        teleportMode: state.teleportMode,
+        logs: state.logs.slice(0, 40),
+        players: state.players,
+        activeCardMeta: activeCellAction ? {
+          deckKey: activeCellAction.deckKey || null,
+          title: activeCellAction.title || '',
+          body: activeCellAction.body || '',
+          flipped: !!activeCellAction.flipped
+        } : null,
+        updatedAt: Date.now()
+      }));
+    }
+
+    function pushStateSoon() {
+      if (!mpRoomCode || !db || mpApplyingRemote) return;
+      clearTimeout(mpSaveTimer);
+      mpSaveTimer = setTimeout(() => {
+        db.collection('rooms').doc(mpRoomCode).set(serializeState(), { merge: true }).catch(e => {
+          console.warn('Firestore save failed:', e);
+        });
+      }, 120);
+    }
+
+    // Hook renderAll to push state updates automatically in multiplayer mode
+    const _origRenderAll = renderAll;
+    renderAll = function () {
+      _origRenderAll();
+      pushStateSoon();
+    };
+
+    function subscribeRoom(code) {
+      if (mpUnsub) mpUnsub();
+      mpRoomCode = code;
+      const linkBtn = document.getElementById('copyRoomLinkBtn');
+      const badge = document.getElementById('roomCodeBadge');
+      if (linkBtn && badge) {
+        badge.textContent = code;
+        linkBtn.classList.remove('hidden');
+        linkBtn.classList.add('inline-flex');
+      }
+      mpUnsub = db.collection('rooms').doc(code).onSnapshot(snap => {
+        if (!snap.exists) return;
+        const data = snap.data();
+        mpApplyingRemote = true;
+        try {
+          state.stopGameStage = data.stopGameStage ?? 0;
+          state.blueRingOpen = !!data.blueRingOpen;
+          state.secondDieBuyable = !!data.secondDieBuyable;
+          state.spiritualMultiplier = data.spiritualMultiplier ?? 10;
+          state.forceMajeureCount = data.forceMajeureCount ?? 0;
+          state.planetGreeningCash = data.planetGreeningCash ?? 0;
+          state.planetGreeningRes = data.planetGreeningRes ?? 0;
+          state.currentPlayerIndex = Math.min(data.currentPlayerIndex ?? 0, Math.max(0, (data.players || []).length - 1));
+          state.turnPaid = !!data.turnPaid;
+          state.lastRoll = data.lastRoll || null;
+          state.pendingAwareness = data.pendingAwareness || null;
+          state.teleportMode = !!data.teleportMode;
+          if (Array.isArray(data.logs)) state.logs = data.logs;
+          if (Array.isArray(data.players) && data.players.length > 0) state.players = data.players;
+          if (data.activeCardMeta && (!activeCellAction || activeCellAction.title !== data.activeCardMeta.title || activeCellAction.flipped !== data.activeCardMeta.flipped)) {
+            activeCellAction = {
+              deckKey: data.activeCardMeta.deckKey,
+              title: data.activeCardMeta.title,
+              body: data.activeCardMeta.body,
+              flipped: data.activeCardMeta.flipped,
+              actions: [{ label: 'Закрыть', onClick: () => { hideCellAction(); renderAll(); } }]
+            };
+          } else if (!data.activeCardMeta && activeCellAction) {
+            activeCellAction = null;
+          }
+          _origRenderAll();
+        } finally {
+          mpApplyingRemote = false;
+        }
+      }, err => {
+        showToast('Ошибка синхронизации комнаты: ' + err.message, 'error');
+      });
+    }
+
+    function showLobbyError(msg) {
+      const el = document.getElementById('lobbyError');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    function hideLobby() {
+      const ov = document.getElementById('lobbyOverlay');
+      if (ov) ov.classList.add('hidden');
+    }
+
+    // Lobby UI wiring
+    let lobbySelectedColor = COLORS[0];
+    function renderLobbyColors() {
+      const box = document.getElementById('joinColorPicker');
+      if (!box) return;
+      box.innerHTML = COLORS.map(col => `
+        <button type="button" data-lcol="${col}" class="p-1.5 rounded-xl border flex items-center justify-center transition ${lobbySelectedColor === col ? 'border-amber-400 bg-violet-600/25' : 'border-slate-700 bg-slate-800/70 hover:bg-slate-700'}">
+          ${humanPawnSvg(col, lobbySelectedColor === col).replace('w-8 h-11 sm:w-9 sm:h-12', 'w-6 h-8')}
+        </button>
+      `).join('');
+      box.querySelectorAll('[data-lcol]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          lobbySelectedColor = btn.dataset.lcol;
+          renderLobbyColors();
+        });
+      });
+    }
+    renderLobbyColors();
+
+    const params = new URLSearchParams(window.location.search);
+    const urlRoom = (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    if (urlRoom) {
+      document.getElementById('joinRoomCode').value = urlRoom;
+    }
+
+    document.getElementById('lobbyTabJoin').addEventListener('click', () => {
+      document.getElementById('lobbyJoinForm').classList.remove('hidden');
+      document.getElementById('lobbyHostForm').classList.add('hidden');
+      document.getElementById('lobbyTabJoin').className = 'py-2 rounded-lg bg-violet-600 text-white transition';
+      document.getElementById('lobbyTabHost').className = 'py-2 rounded-lg text-slate-400 hover:text-white transition';
+    });
+
+    document.getElementById('lobbyTabHost').addEventListener('click', () => {
+      document.getElementById('lobbyHostForm').classList.remove('hidden');
+      document.getElementById('lobbyJoinForm').classList.add('hidden');
+      document.getElementById('lobbyTabHost').className = 'py-2 rounded-lg bg-amber-500 text-slate-950 transition';
+      document.getElementById('lobbyTabJoin').className = 'py-2 rounded-lg text-slate-400 hover:text-white transition';
+    });
+
+    document.getElementById('createRoomBtn').addEventListener('click', async () => {
+      if (!db) { showLobbyError('Firebase не инициализирован. Проверьте подключение к интернету.'); return; }
+      const code = genRoomCode();
+      const hostName = (document.getElementById('hostNameInp').value || 'Ведущий').trim();
+      mpRole = 'host';
+      state.players = [];
+      state.currentPlayerIndex = 0;
+      state.logs = [{ time: nowTime(), text: `${hostName} создал(а) комнату ${code}. Ожидаем игроков (до 6 человек)...` }];
+      try {
+        await db.collection('rooms').doc(code).set(serializeState());
+        try { window.history.replaceState({}, '', `?room=${code}`); } catch (e) {}
+        subscribeRoom(code);
+        state.activeTab = 'host';
+        hideLobby();
+        showToast(`Комната ${code} создана! Скопируйте ссылку сверху и отправьте в чат Zoom.`, 'success');
+      } catch (e) {
+        showLobbyError('Не удалось создать комнату: ' + e.message + '. Проверьте, что Firestore включён в test mode.');
+      }
+    });
+
+    document.getElementById('joinRoomBtn').addEventListener('click', async () => {
+      if (!db) { showLobbyError('Firebase не инициализирован.'); return; }
+      const code = (document.getElementById('joinRoomCode').value || '').trim().toUpperCase();
+      const name = (document.getElementById('joinPlayerName').value || '').trim() || 'Игрок';
+      if (code.length !== 6) { showLobbyError('Введите 6-значный код комнаты.'); return; }
+      try {
+        const ref = db.collection('rooms').doc(code);
+        const snap = await ref.get();
+        if (!snap.exists) { showLobbyError(`Комната ${code} не найдена.`); return; }
+        const data = snap.data();
+        const players = Array.isArray(data.players) ? [...data.players] : [];
+        if (players.length >= 6) { showLobbyError('В этой комнате уже 6 игроков (максимум).'); return; }
+        const usedSlots = players.map(x => x.dreamSlot);
+        const freeSlot = [1, 2, 3, 4, 5, 6].find(s => !usedSlots.includes(s)) || 1;
+        const chosenColor = players.some(x => x.color === lobbySelectedColor)
+          ? (COLORS.find(c => !players.some(x => x.color === c)) || lobbySelectedColor)
+          : lobbySelectedColor;
+        const dreamCode = [Math.floor(Math.random() * 6) + 1, Math.floor(Math.random() * 6) + 1];
+        const newPlayer = createPlayer(
+          Date.now(), name, chosenColor, freeSlot, dreamCode,
+          'Реализовать своё предназначение',
+          ['Цель 1', 'Цель 2', 'Цель 3', 'Цель 4', 'Цель 5', 'Цель 6'],
+          ['Отдых', 'Спорт', 'Книги', 'Общение', 'Природа', 'Музыка', 'Творчество', 'Путешествия', 'Семья', 'Благодарность'],
+          ['Менеджер', 'Творец']
+        );
+        players.push(newPlayer);
+        const logs = [{ time: nowTime(), text: `${name} присоединился(лась) к игре (Код Мечты: ${dreamCode.join('-')}).` }, ...(data.logs || [])].slice(0, 40);
+        await ref.update({ players, logs, updatedAt: Date.now() });
+        mpRole = 'player';
+        mpMyPlayerId = newPlayer.id;
+        try { window.history.replaceState({}, '', `?room=${code}`); } catch (e) {}
+        subscribeRoom(code);
+        hideLobby();
+        showToast(`Вы вошли в комнату ${code}!`, 'success');
+      } catch (e) {
+        showLobbyError('Ошибка входа: ' + e.message);
+      }
+    });
+
+    document.getElementById('offlineDemoBtn').addEventListener('click', () => {
+      mpRole = 'offline';
+      hideLobby();
+      showToast('Открыт локальный режим (без синхронизации).', 'info');
+    });
+
+    document.getElementById('copyRoomLinkBtn').addEventListener('click', () => {
+      const shareUrl = `${window.location.origin}${window.location.pathname}?room=${mpRoomCode}`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(shareUrl).then(() => {
+          showToast(`Ссылка скопирована! Отправьте её в чат Zoom: ${shareUrl}`, 'success');
+        }).catch(() => showToast(`Код комнаты: ${mpRoomCode}`, 'info'));
+      } else {
+        showToast(`Ссылка: ${shareUrl}`, 'info');
+      }
+    });
+
+  </script>
+</body>
+</html>
