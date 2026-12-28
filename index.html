@@ -377,6 +377,11 @@
     <div id="modalBox" class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto custom-scroll shadow-2xl p-5"></div>
   </div>
 
+  <!-- Game Finished Summary Overlay -->
+  <div id="finishOverlay" class="hidden fixed inset-0 z-[55] bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+    <div id="finishBox" class="bg-slate-900 border border-amber-400/40 rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto custom-scroll shadow-2xl p-6 space-y-5"></div>
+  </div>
+
   <script>
     // =========================================================================
     // 1. BOARD GRAPH (exact coordinates from путь к мечте поле.jpg)
@@ -627,6 +632,7 @@
       activeTab: 'dream',
       soundOn: true,
       stopGameStage: 0,
+      gameFinished: false,
       blueRingOpen: false,
       secondDieBuyable: false,
       spiritualMultiplier: 10,
@@ -2281,6 +2287,12 @@
             <div class="flex justify-between"><span class="text-slate-400">Срабатываний Форс-мажора:</span><span class="font-semibold text-amber-300">${state.forceMajeureCount}</span></div>
           </div>
 
+          <!-- Finish Game Button -->
+          <button type="button" id="finishGameBtn" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-violet-600 hover:from-amber-400 hover:to-violet-500 text-white font-bold text-xs shadow-lg flex items-center justify-center gap-2 transition">
+            <i data-lucide="trophy" class="w-4 h-4"></i>
+            <span>Завершить игру и показать итоги всем</span>
+          </button>
+
           <!-- Event Log -->
           <div class="space-y-1.5">
             <h3 class="text-xs font-bold uppercase text-slate-300">Журнал событий</h3>
@@ -2327,6 +2339,15 @@
           renderAll();
         });
       });
+      const finBtn = document.getElementById('finishGameBtn');
+      if (finBtn) {
+        finBtn.addEventListener('click', () => {
+          state.stopGameStage = 9;
+          state.gameFinished = true;
+          addLog('🏆 Ведущий завершил игру! Итоги показаны всем участникам.');
+          renderAll();
+        });
+      }
       box.querySelectorAll('[data-adj]').forEach(btn => {
         btn.addEventListener('click', () => {
           const [idx, field, delta] = btn.dataset.adj.split(':');
@@ -2435,12 +2456,113 @@
     // =========================================================================
     // 9. INIT & GLOBAL LISTENERS
     // =========================================================================
+    function renderFinishOverlay() {
+      const ov = document.getElementById('finishOverlay');
+      const box = document.getElementById('finishBox');
+      if (!ov || !box) return;
+      if (!state.gameFinished) {
+        ov.classList.add('hidden');
+        return;
+      }
+      ov.classList.remove('hidden');
+
+      const players = state.players;
+      const mostResult = [...players].sort((a, b) => {
+        if (a.dreamRealized !== b.dreamRealized) return b.dreamRealized ? 1 : -1;
+        const ga = a.goals.filter(g => g.done).length;
+        const gb = b.goals.filter(g => g.done).length;
+        if (ga !== gb) return gb - ga;
+        return (b.spiritualPotential || 0) - (a.spiritualPotential || 0);
+      })[0];
+      const richest = [...players].sort((a, b) => calcPassiveIncome(b) - calcPassiveIncome(a))[0];
+      const luckiest = [...players].sort((a, b) => (b.powerHearts || 0) - (a.powerHearts || 0))[0];
+
+      box.innerHTML = `
+        <div class="text-center space-y-1.5">
+          <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-violet-600 text-2xl shadow-lg">🏆</div>
+          <h2 class="text-xl font-extrabold text-white">Итоги игры «Путь к Мечте»</h2>
+          <p class="text-xs text-slate-400">Поздравляем всех участников! Проигравших нет — каждый построил свой маршрут к Мечте.</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div class="p-3 rounded-2xl bg-violet-500/15 border border-violet-400/40 text-center space-y-1">
+            <div class="text-[11px] font-semibold text-violet-200">Самый результативный</div>
+            <div class="text-base font-extrabold text-white">${mostResult ? mostResult.name : '—'}</div>
+            <div class="text-[11px] text-violet-300">${mostResult ? `${mostResult.goals.filter(g => g.done).length}/6 целей · Потенциал ${mostResult.spiritualPotential || 0}` : ''}</div>
+          </div>
+          <div class="p-3 rounded-2xl bg-sky-500/15 border border-sky-400/40 text-center space-y-1">
+            <div class="text-[11px] font-semibold text-sky-200">Самый богатый</div>
+            <div class="text-base font-extrabold text-white">${richest ? richest.name : '—'}</div>
+            <div class="text-[11px] text-sky-300">${richest ? `Пассивный доход: ${calcPassiveIncome(richest)}$` : ''}</div>
+          </div>
+          <div class="p-3 rounded-2xl bg-pink-500/15 border border-pink-400/40 text-center space-y-1">
+            <div class="text-[11px] font-semibold text-pink-200">Самый везучий</div>
+            <div class="text-base font-extrabold text-white">${luckiest ? luckiest.name : '—'}</div>
+            <div class="text-[11px] text-pink-300">${luckiest ? `Места Силы: ♥ ${luckiest.powerHearts || 0}` : ''}</div>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto rounded-xl border border-slate-800">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-slate-950/70 text-slate-400 text-[11px]">
+              <tr>
+                <th class="px-3 py-2">Игрок</th>
+                <th class="px-3 py-2">Цели</th>
+                <th class="px-3 py-2">Наличные</th>
+                <th class="px-3 py-2">Акт / Пасс</th>
+                <th class="px-3 py-2">Места Силы</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800">
+              ${players.map(pl => `
+                <tr class="bg-slate-900/50">
+                  <td class="px-3 py-2 font-semibold text-white flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full" style="background:${pl.color}"></span>
+                    ${pl.name}
+                  </td>
+                  <td class="px-3 py-2 text-violet-300">${pl.goals.filter(g => g.done).length}/6</td>
+                  <td class="px-3 py-2 text-emerald-300">${pl.cash}$</td>
+                  <td class="px-3 py-2 text-sky-300">${calcActiveIncome(pl)}$ / ${calcPassiveIncome(pl)}$</td>
+                  <td class="px-3 py-2 text-pink-300">♥ ${pl.powerHearts || 0}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="flex flex-wrap gap-2 justify-end pt-1">
+          <button type="button" id="finishDownloadBtn" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-white transition">
+            Скачать мой бланк (.txt)
+          </button>
+          <button type="button" id="finishResumeBtn" class="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white transition">
+            Вернуться к разбору
+          </button>
+          <button type="button" id="finishNewRoomBtn" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-bold text-slate-950 transition">
+            Новая комната
+          </button>
+        </div>
+      `;
+
+      const dl = document.getElementById('finishDownloadBtn');
+      if (dl) dl.addEventListener('click', exportPlayerSheet);
+      const res = document.getElementById('finishResumeBtn');
+      if (res) res.addEventListener('click', () => {
+        state.gameFinished = false;
+        renderAll();
+      });
+      const nr = document.getElementById('finishNewRoomBtn');
+      if (nr) nr.addEventListener('click', () => {
+        window.location.href = window.location.pathname;
+      });
+    }
+
     function renderAll() {
       renderPlayerBar();
       renderActiveStrip();
       renderBoard();
       renderTurnControls();
       renderTabs();
+      renderFinishOverlay();
       lucide.createIcons();
     }
 
@@ -2507,6 +2629,7 @@
     function serializeState() {
       return JSON.parse(JSON.stringify({
         stopGameStage: state.stopGameStage,
+        gameFinished: !!state.gameFinished,
         blueRingOpen: state.blueRingOpen,
         secondDieBuyable: state.secondDieBuyable,
         spiritualMultiplier: state.spiritualMultiplier,
@@ -2563,6 +2686,7 @@
         mpApplyingRemote = true;
         try {
           state.stopGameStage = data.stopGameStage ?? 0;
+          state.gameFinished = !!data.gameFinished;
           state.blueRingOpen = !!data.blueRingOpen;
           state.secondDieBuyable = !!data.secondDieBuyable;
           state.spiritualMultiplier = data.spiritualMultiplier ?? 10;
